@@ -1599,7 +1599,11 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Optio
             "squeeze" => Ok(vec![args.first().cloned().ok_or("squeeze: needs a value")?]),
             "flip" => {
                 let m = arg_m(args, 0, f)?;
-                let data: Vec<f64> = if m.rows == 1 || m.cols == 1 { m.data.iter().rev().copied().collect() } else { (0..m.cols).flat_map(|col| (0..m.rows).rev().map(move |r| (r, col))).map(|(r, col)| m.get(r, col)).collect() };
+                let data: Vec<f64> = if m.rows == 1 || m.cols == 1 {
+                    m.data.iter().rev().copied().collect()
+                } else {
+                    (0..m.cols).flat_map(|col| (0..m.rows).rev().map(move |r| (r, col))).map(|(r, col)| m.get(r, col)).collect()
+                };
                 Ok(nm(Matrix::new(m.rows, m.cols, data)))
             }
             "mag2db" => Ok(nm(arg_m(args, 0, f)?.map(|v| 20.0 * v.log10()))),
