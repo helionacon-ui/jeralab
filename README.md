@@ -5,13 +5,27 @@ Galaxy Tab S9 FE), escrito en Rust con egui. No necesita conexión ni permisos.
 
 | Página | Qué hace |
 |---|---|
-| **Diagrama** | Editor táctil de bloques: fuentes (constante, escalón, rampa, seno, pulsos, reloj), ganancia, suma, producto, función f(u), integrador, derivada, función de transferencia, PID, retardo, saturación y osciloscopio. ▶ Simular usa Runge–Kutta 4 de paso fijo. |
-| **Script** | Editor de scripts `.m`: matrices, rangos, índices, `if`/`for`/`while` y unas 150 funciones (`inv`, `det`, `roots`, `poly`, `conv`, `polyfit`, `linspace`, `fprintf`, `plot`, `step`, `impulse`, `lsim`…). |
+| **Diagrama** | Editor táctil de bloques: fuentes (constante, escalón, rampa, seno, pulsos, reloj), ganancia, suma, producto, función f(u), integrador, derivada, función de transferencia, PID, retardo, **sistema LTI** (cualquier `tf`/`zpk`/`ss` del espacio de trabajo), saturación, **retenedor de orden cero, retardo unitario 1/z y función de transferencia en z**, y osciloscopio. ▶ Simular usa Runge–Kutta 4 de paso fijo; los bloques discretos actúan cada Ts. |
+| **Script** | Editor de scripts `.m` con funciones (`function … end`), `@(x)`, structs, celdas, complejos, `switch`, `try`. |
 | **Consola** | Una orden cada vez, con historial y lista de variables. |
-| **Gráficas** | Lo que registran los osciloscopios y las figuras de los scripts; arrastrar, pellizcar, doble toque. |
+| **Gráficas** | Figuras con `subplot`, escalas logarítmicas, marcadores, `stem`/`stairs`, leyendas; arrastrar, pellizcar, doble toque. |
 
-Diagramas y scripts comparten el espacio de trabajo: un parámetro de bloque puede ser `K` o
-`[1 2*z 1]`, y al simular quedan `t_sim` y una matriz por osciloscopio (una columna por entrada).
+### Funciones de control y de la carrera
+
+| Tema | Funciones |
+|---|---|
+| Modelos | `tf`, `zpk`, `ss`, `filt`, `tf('s')`, `tf('z', T)`, `'InputDelay'`, `tfdata`, `zpkdata`, `ssdata`, `tf2ss`, `ss2tf`, `tf2zp`, `zp2tf`, `ss2ss`, `canon` |
+| Conexión | `series`, `parallel`, `feedback`, `minreal`, `append`, `[G1 G2; G3 G4]`, `+ - * / ^` |
+| Discreto | `c2d` (`zoh`, `foh`, `tustin`, `prewarp`, `matched`, `impulse`), `d2c`, `pade`, `dstep`, `dimpulse`, `dlsim` |
+| Tiempo | `step`, `impulse`, `initial`, `lsim`, `stepinfo`, `dcgain`, `damp`, `pole`, `zero`, `isstable` |
+| Frecuencia | `bode`, `bodemag`, `margin`, `allmargin`, `nyquist`, `nichols`, `freqresp`, `evalfr`, `bandwidth` |
+| Lugar de las raíces | `rlocus`, `pzmap`, `sgrid`, `zgrid` |
+| Espacio de estados | `ctrb`, `obsv`, `place`, `acker`, `lqr`, `dlqr`, `lqry`, `lqe`, `kalman`, `estim`, `reg`, `lyap`, `dlyap`, `gram` |
+| Simbólico | `syms`, `laplace`, `ilaplace`, `ztrans`, `iztrans`, `diff`, `int`, `subs`, `simplify`, `expand`, `factor`, `partfrac`, `numden`, `sym2poly`, `poly2sym`, `solve`, `limit`, `taylor`, `fplot` |
+| Álgebra | `eig` (con vectores), `svd`, `inv`, `det`, `rank`, `norm`, `cond`, `pinv`, `null`, `expm`, `logm`, `sqrtm`, `lu`, `qr`, `chol`, `rref`, `kron`, `\` |
+| Numérico | `roots`, `poly`, `conv`, `deconv`, `residue`, `polyfit`, `polyval`, `polyder`, `polyint`, `ode45`, `ode23`, `fzero`, `fminsearch`, `fminbnd`, `integral`, `trapz`, `interp1` |
+
+Escribe `help` en la consola para ver las más de 400 funciones.
 
 ## Descargar
 
@@ -26,7 +40,10 @@ ahí scripts `.m`.
 
 ## Lo que aún no hace
 
-- Números complejos y funciones definidas por el usuario (`function`).
+- Cálculo simbólico con parámetros sin valor (`syms a; laplace(exp(-a*t))`): los coeficientes deben ser números.
+- Matrices simbólicas y complejos dentro de expresiones simbólicas.
+- Sistemas con varias entradas en forma `tf` (sí en `ss`), retardos internos en lazos (usa `pade`).
+- `connect` por nombres de señales, `input()` interactivo.
 - Abrir modelos de otros programas de diagramas de bloques: el formato es propio (JSON).
 - Elegir archivos con el selector de Android: por ahora se usa la carpeta de la app.
 
@@ -38,8 +55,9 @@ cargo run -p octavecraft --bin octavecraft-preview -- --device a54   # o --devic
 packaging/android/package.sh                                  # APK (SDK, NDK, cargo-ndk, Gradle)
 ```
 
-- `crates/engine`: sin interfaz. `mlang` (lexer, parser, intérprete, funciones), `lti`
-  (función de transferencia → espacio de estados), `diagram` (modelo y ejemplos), `sim`.
+- `crates/engine`: sin interfaz. `mlang` (lexer, parser, intérprete, funciones, complejos,
+  álgebra lineal), `control` (sistemas LTI, respuestas, frecuencia, diseño, discretización),
+  `sym` (cálculo simbólico), `lti`, `diagram` (modelo y ejemplos), `sim`.
 - `apps/octavecraft`: la app egui (`canvas.rs` editor, `plot.rs` gráficas) y su entrada Android.
 
 El intérprete está escrito desde la documentación pública del lenguaje; no usa ni incluye código

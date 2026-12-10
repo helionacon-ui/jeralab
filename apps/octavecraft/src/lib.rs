@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use egui::{Color32, Id, RichText, Vec2};
 use octavecraft_engine::diagram::{self, Diagram, Group, Kind};
-use octavecraft_engine::mlang::{Figure, Interp, Value};
+use octavecraft_engine::mlang::{Axes, Interp, LineStyle, Series, Value};
 use octavecraft_engine::sim::{self, SimResult};
 use serde::{Deserialize, Serialize};
 
@@ -78,18 +78,19 @@ struct Saved {
     tab: Tab,
 }
 
-const WELCOME_SCRIPT: &str = "% Escribe aquí tu script y pulsa «Ejecutar».
-% Las variables quedan en el espacio de trabajo y los bloques pueden usarlas.
-K = 2;
-num = [1];
-den = [1 3 2];
-t = 0:0.05:10;
-y = sin(t) .* exp(-0.2*t);
-plot(t, y, 'b'); hold on;
-plot(t, exp(-0.2*t), 'r--'); hold off;
-title('Seno amortiguado'); xlabel('t (s)'); ylabel('y'); grid on;
-legend('y', 'envolvente');
-step(num, den)
+const WELCOME_SCRIPT: &str = "% Escribe tu script y pulsa «Ejecutar». Las variables quedan en el
+% espacio de trabajo y los bloques del diagrama pueden usarlas (p. ej. el bloque LTI con G).
+s = tf('s');
+G = 10/(s^2 + 2*s + 10)          % planta continua
+T = 0.1;
+Gd = c2d(G, T, 'zoh')            % discretizada con retenedor
+S = stepinfo(G);
+fprintf('Sobreoscilación: %.1f %%, tiempo de establecimiento: %.2f s\\n', S.Overshoot, S.SettlingTime);
+figure; step(G, Gd); legend('continua', 'discreta');
+figure; bode(G); 
+figure; margin(G*5/s);
+figure; rlocus(G/s); sgrid;
+figure; pzmap(Gd); zgrid;
 ";
 
 pub struct App {
@@ -174,7 +175,7 @@ impl App {
             self.log(EntryKind::Input, format!(">> {src}"));
         }
         let figs_before = self.interp.figures.len();
-        let series_before: usize = self.interp.figures.iter().map(|f| f.series.len()).sum();
+        let series_before: usize = self.interp.figures.iter().flat_map(|f| f.axes.iter()).map(|(_, a)| a.series.len()).sum();
         let result = self.interp.run(src);
         if self.interp.clear_screen {
             self.console.clear();
@@ -190,7 +191,7 @@ impl App {
                 false
             }
         };
-        let series_after: usize = self.interp.figures.iter().map(|f| f.series.len()).sum();
+        let series_after: usize = self.interp.figures.iter().flat_map(|f| f.axes.iter()).map(|(_, a)| a.series.len()).sum();
         if self.interp.figures.len() != figs_before || series_after != series_before {
             self.log(EntryKind::Info, "Hay gráficas nuevas en «Gráficas».");
         }
@@ -388,6 +389,7 @@ impl App {
                 (Group::Math, "Operaciones"),
                 (Group::Continuous, "Continuos"),
                 (Group::Nonlinear, "No lineales"),
+                (Group::Discrete, "Discretos"),
                 (Group::Sinks, "Visualización"),
             ] {
                 ui.label(RichText::new(title).strong());
@@ -440,7 +442,7 @@ impl App {
                     changed_ports |= matches!(p.key, "signs" | "inputs");
                 }
                 // A live check of the expression, so a typo shows before simulating.
-                if !matches!(p.key, "signs" | "expr" | "inputs") {
+                if !matches!(p.key, "signs" | "expr" | "inputs" | "sys") {
                     match self.interp.eval_str(&v) {
                         Ok(m) if m.len() == 1 => {}
                         Ok(m) => {
@@ -662,8 +664,12 @@ impl App {
             for (k, v) in &self.interp.vars {
                 let desc = match v {
                     Value::Num(m) if m.is_scalar() => octavecraft_engine::mlang::builtins::short(m.data[0]),
-                    Value::Num(m) => format!("{}x{}", m.rows, m.cols),
                     Value::Str(s) => format!("'{}'", s.chars().take(20).collect::<String>()),
+                    Value::Sym(s) => s.to_string().chars().take(24).collect(),
+                    other => {
+                        let (r, c) = other.dims();
+                        format!("{r}x{c} {}", other.type_name())
+                    }
                 };
                 if ui
                     .add(egui::Button::new(format!("{k} = {desc}")).frame(false))
@@ -697,41 +703,31 @@ impl App {
             });
         });
         egui::CentralPanel::default_margins().show(ui, |ui| {
-            let dark = ui.visuals().dark_mode;
-            let pal = theme::palette(dark);
             let h = (ui.available_height() * 0.55).clamp(220.0, 460.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let mut any = false;
                 if let Some(res) = &self.sim {
                     for sc in &res.scopes {
                         any = true;
-                        let names: Vec<String> = (0..sc.signals.len()).map(|j| format!("entrada {}", j + 1)).collect();
-                        let lines: Vec<plot::Line<'_>> = sc
-                            .signals
-                            .iter()
-                            .enumerate()
-                            .map(|(j, s)| plot::Line {
-                                x: &res.t,
-                                y: s,
-                                label: if sc.signals.len() > 1 { Some(names[j].as_str()) } else { None },
-                                color: pal.series[j % pal.series.len()],
-                                dashed: false,
-                            })
-                            .collect();
-                        let title = format!("{} — {}", sc.name, self.diagram.name);
-                        plot::chart(
-                            ui,
-                            Id::unique(("scope", sc.block)),
-                            h,
-                            &plot::Labels { title: &title, xlabel: "t (s)", ylabel: "", grid: true },
-                            &lines,
-                        );
+                        let mut ax =
+                            Axes { title: format!("{} — {}", sc.name, self.diagram.name), xlabel: "t (s)".into(), grid: true, ..Axes::default() };
+                        for (j, sig) in sc.signals.iter().enumerate() {
+                            let mut line = Series::line(res.t.clone(), sig.clone());
+                            if sc.signals.len() > 1 {
+                                line.label = Some(format!("entrada {}", j + 1));
+                            }
+                            if sc.discrete {
+                                line.style = LineStyle::Stairs;
+                            }
+                            ax.series.push(line);
+                        }
+                        plot::chart(ui, Id::unique(("scope", sc.block)), h, &ax);
                         ui.add_space(8.0);
                     }
                 }
                 for (k, fig) in self.interp.figures.iter().enumerate() {
                     any = true;
-                    figure(ui, k, fig, h, dark);
+                    plot::figure(ui, Id::unique(("figure", k)), fig, h);
                     ui.add_space(8.0);
                 }
                 if !any {
@@ -847,18 +843,25 @@ impl App {
 const HELP: &str = "DIAGRAMA
 • «Bloques» (o la columna izquierda en la tableta) añade un bloque.
 • Arrastra un bloque para moverlo; arrastra el fondo para desplazarte; pellizca para ampliar.
-• Para unir: arrastra desde la salida (▶, a la derecha) hasta una entrada (○, a la izquierda) o sobre el bloque. En el móvil también puedes tocar la salida y luego tocar el bloque destino.
-• Toca un bloque para editar sus parámetros. Son expresiones: 2*K, [1 3 2], pi/4… y pueden usar variables del espacio de trabajo.
-• ▶ Simular calcula con Runge–Kutta de paso fijo. Cada osciloscopio deja su matriz en el espacio de trabajo (una columna por entrada) y el tiempo en t_sim.
+• Para unir: arrastra desde la salida (▶) hasta una entrada (○) o sobre el bloque. En el móvil también puedes tocar la salida y luego el bloque destino.
+• Los parámetros son expresiones: 2*K, [1 3 2], pi/4… y pueden usar variables del espacio de trabajo. El bloque «Sistema LTI» acepta cualquier tf, zpk o ss (también discretos).
+• Bloques discretos: retenedor de orden cero, retardo unitario 1/z y función de transferencia en z; actúan cada Ts y mantienen la salida entre muestras.
+• ▶ Simular usa Runge–Kutta de paso fijo. Cada osciloscopio deja su matriz en el espacio de trabajo y el tiempo en t_sim.
 
-SCRIPT Y CONSOLA
-• Matrices [1 2; 3 4], rangos 0:0.1:10, operadores + - * / ^ .* ./ .^ ', índices A(2,:), A(end), A(A>0).
-• if / elseif / else, for, while, break, continue.
-• Más de 150 funciones: sin, exp, sum, max, inv, det, roots, poly, conv, polyfit, linspace, zeros, fprintf, plot, step, impulse, lsim… Escribe help en la consola para verlas todas.
-• Todavía no hay números complejos ni funciones definidas por el usuario (function).
+SCRIPTS Y CONSOLA
+• Matrices, complejos (3+4i), rangos, índices, structs (s.a), celdas ({…}), funciones (function … end), @(x) …, if/for/while/switch/try.
+• Control: tf, zpk, ss, filt, feedback, series, parallel, minreal, pole, zero, dcgain, damp, c2d (zoh, foh, tustin, matched), d2c, pade, step, impulse, initial, lsim, stepinfo, bode, margin, nyquist, nichols, rlocus, pzmap, sgrid, zgrid, ctrb, obsv, place, acker, lqr, dlqr, lqe, lyap.
+• Simbólico: syms, laplace, ilaplace, ztrans, iztrans, diff, int, subs, simplify, expand, factor, partfrac, numden, sym2poly, solve, limit.
+• Numérico: eig, svd, inv, expm, roots, poly, conv, residue, polyfit, ode45, fzero, fminsearch, integral…
+• Gráficas: plot, subplot, semilogx, loglog, stem, stairs, hold, legend, axis, grid.
+• Escribe help en la consola para ver todas las funciones.
+
+LÍMITES CONOCIDOS
+• Los coeficientes simbólicos deben ser números (no syms a para laplace).
+• Sin matrices simbólicas ni números complejos en expresiones simbólicas.
 
 ARCHIVOS
-• Se guardan en la carpeta de la app (Android/data/…/files): diagramas (.ocd.json), scripts (.m) y resultados exportados (.csv). Desde el PC por USB puedes copiar ahí tus .m.";
+• Se guardan en la carpeta de la app (Android/data/…/files): diagramas (.ocd.json), scripts (.m) y resultados (.csv). Desde el PC por USB puedes copiar ahí tus .m.";
 
 fn param_help(kind: Kind) -> Option<&'static str> {
     Some(match kind {
@@ -868,26 +871,11 @@ fn param_help(kind: Kind) -> Option<&'static str> {
         Kind::Pid => "C(s) = Kp + Ki/s + Kd·N·s/(s+N).",
         Kind::Derivative => "Se calcula con el valor del paso anterior: si la señal es ruidosa, mejor un PID con filtro N.",
         Kind::Scope => "Cada entrada es una línea de la gráfica.",
+        Kind::LtiSystem => "Cualquier sistema del espacio de trabajo: G, c2d(G, 0.1), ss(A, B, C, D)… Si es discreto, actúa cada Ts.",
+        Kind::DiscreteTf => "Coeficientes en potencias decrecientes de z; la salida cambia cada Ts y se mantiene entre muestras.",
+        Kind::ZeroOrderHold => "Muestrea la entrada cada Ts y la mantiene constante hasta la siguiente muestra.",
         _ => return None,
     })
-}
-
-fn figure(ui: &mut egui::Ui, k: usize, fig: &Figure, h: f32, dark: bool) {
-    let pal = theme::palette(dark);
-    let lines: Vec<plot::Line<'_>> = fig
-        .series
-        .iter()
-        .enumerate()
-        .map(|(j, s)| plot::Line {
-            x: &s.x,
-            y: &s.y,
-            label: s.label.as_deref(),
-            color: s.color.and_then(|c| theme::letter_color(c, dark)).unwrap_or(pal.series[j % pal.series.len()]),
-            dashed: s.dashed,
-        })
-        .collect();
-    let title = if fig.title.is_empty() { format!("Figura {}", k + 1) } else { fig.title.clone() };
-    plot::chart(ui, Id::unique(("figure", k)), h, &plot::Labels { title: &title, xlabel: &fig.xlabel, ylabel: &fig.ylabel, grid: fig.grid }, &lines);
 }
 
 /// Insets in points from the content rect the system bars leave (pixels).

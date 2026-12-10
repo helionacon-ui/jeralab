@@ -23,6 +23,10 @@ pub enum Kind {
     Delay,
     Function,
     Scope,
+    ZeroOrderHold,
+    UnitDelay,
+    DiscreteTf,
+    LtiSystem,
 }
 
 /// Where a block sits in the palette.
@@ -32,6 +36,7 @@ pub enum Group {
     Math,
     Continuous,
     Nonlinear,
+    Discrete,
     Sinks,
 }
 
@@ -49,7 +54,7 @@ macro_rules! p {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 21] = [
         Kind::Constant,
         Kind::Step,
         Kind::Ramp,
@@ -65,7 +70,11 @@ impl Kind {
         Kind::TransferFn,
         Kind::Pid,
         Kind::Delay,
+        Kind::LtiSystem,
         Kind::Saturation,
+        Kind::ZeroOrderHold,
+        Kind::UnitDelay,
+        Kind::DiscreteTf,
         Kind::Scope,
     ];
 
@@ -88,6 +97,10 @@ impl Kind {
             Kind::Delay => "Retardo",
             Kind::Function => "Función f(u)",
             Kind::Scope => "Osciloscopio",
+            Kind::ZeroOrderHold => "Retenedor de orden cero",
+            Kind::UnitDelay => "Retardo unitario",
+            Kind::DiscreteTf => "Función de transferencia discreta",
+            Kind::LtiSystem => "Sistema LTI",
         }
     }
 
@@ -111,6 +124,10 @@ impl Kind {
             Kind::Delay => "Ret",
             Kind::Function => "Fcn",
             Kind::Scope => "Scope",
+            Kind::ZeroOrderHold => "ZOH",
+            Kind::UnitDelay => "Z",
+            Kind::DiscreteTf => "Gz",
+            Kind::LtiSystem => "LTI",
         }
     }
 
@@ -118,7 +135,8 @@ impl Kind {
         match self {
             Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock => Group::Sources,
             Kind::Gain | Kind::Sum | Kind::Product | Kind::Function => Group::Math,
-            Kind::Integrator | Kind::Derivative | Kind::TransferFn | Kind::Pid | Kind::Delay => Group::Continuous,
+            Kind::Integrator | Kind::Derivative | Kind::TransferFn | Kind::Pid | Kind::Delay | Kind::LtiSystem => Group::Continuous,
+            Kind::ZeroOrderHold | Kind::UnitDelay | Kind::DiscreteTf => Group::Discrete,
             Kind::Saturation => Group::Nonlinear,
             Kind::Scope => Group::Sinks,
         }
@@ -148,6 +166,12 @@ impl Kind {
             Kind::Delay => &[p!("delay", "Retardo (s)", "1"), p!("initial", "Salida inicial", "0")],
             Kind::Saturation => &[p!("upper", "Límite superior", "0.5"), p!("lower", "Límite inferior", "-0.5")],
             Kind::Scope => &[p!("inputs", "Entradas", "1")],
+            Kind::ZeroOrderHold => &[p!("ts", "Periodo de muestreo (s)", "0.1")],
+            Kind::UnitDelay => &[p!("ts", "Periodo de muestreo (s)", "0.1"), p!("initial", "Valor inicial", "0")],
+            Kind::DiscreteTf => {
+                &[p!("num", "Numerador (en z)", "[1]"), p!("den", "Denominador (en z)", "[1 -0.5]"), p!("ts", "Periodo de muestreo (s)", "0.1")]
+            }
+            Kind::LtiSystem => &[p!("sys", "Sistema (variable tf, zpk o ss)", "tf(1, [1 1])")],
         }
     }
 
@@ -389,6 +413,34 @@ pub fn examples() -> Vec<Diagram> {
     let _ = d.connect(Port { block: i2, port: 0 }, Port { block: k, port: 0 });
     let _ = d.connect(Port { block: k, port: 0 }, Port { block: sum, port: 2 });
     let _ = d.connect(Port { block: i2, port: 0 }, Port { block: sc, port: 0 });
+    out.push(d);
+
+    // 4. Digital control: a discrete PI (T = 0.1 s) holding its output on a continuous plant.
+    let mut d = Diagram { name: "control_digital".into(), stop_time: "6".into(), step: "0.005".into(), ..Default::default() };
+    let r = d.add(Kind::Step, [60.0, 140.0]);
+    let sum = d.add(Kind::Sum, [230.0, 140.0]);
+    let c = d.add(Kind::DiscreteTf, [420.0, 140.0]);
+    let g = d.add(Kind::TransferFn, [640.0, 140.0]);
+    let sc = d.add(Kind::Scope, [860.0, 120.0]);
+    if let Some(b) = d.block_mut(r) {
+        b.params = vec!["0".into(), "0".into(), "1".into()];
+    }
+    if let Some(b) = d.block_mut(c) {
+        // C(z) = Kp + Ki·T·z/(z − 1) with Kp = 1.5, Ki = 3
+        b.params = vec!["[1.8 -1.5]".into(), "[1 -1]".into(), "0.1".into()];
+    }
+    if let Some(b) = d.block_mut(g) {
+        b.params = vec!["[1]".into(), "[1 1]".into()];
+    }
+    if let Some(b) = d.block_mut(sc) {
+        b.params = vec!["2".into()];
+    }
+    let _ = d.connect(Port { block: r, port: 0 }, Port { block: sum, port: 0 });
+    let _ = d.connect(Port { block: sum, port: 0 }, Port { block: c, port: 0 });
+    let _ = d.connect(Port { block: c, port: 0 }, Port { block: g, port: 0 });
+    let _ = d.connect(Port { block: g, port: 0 }, Port { block: sum, port: 1 });
+    let _ = d.connect(Port { block: g, port: 0 }, Port { block: sc, port: 0 });
+    let _ = d.connect(Port { block: c, port: 0 }, Port { block: sc, port: 1 });
     out.push(d);
 
     out

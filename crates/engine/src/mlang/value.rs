@@ -1,6 +1,13 @@
 //! Values of the script language: real matrices (a scalar is 1×1) and character strings.
 
+use std::collections::BTreeMap;
 use std::fmt;
+use std::rc::Rc;
+
+use super::complex::CMatrix;
+use super::parser::Expr;
+use crate::control::Sys;
+use crate::sym::Sym;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Matrix {
@@ -86,10 +93,33 @@ impl Matrix {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// A function value: a handle to a named function (`@sin`, `@myfun`) or an anonymous one
+/// (`@(t) exp(-t)`), which keeps the variables it used from where it was made.
+#[derive(Clone, Debug)]
+pub enum Func {
+    Named(String),
+    Anon { params: Vec<String>, body: Box<Expr>, captured: BTreeMap<String, Value>, text: String },
+}
+
+/// A cell array: any values, in a grid (column-major).
+#[derive(Clone, Debug)]
+pub struct Cell {
+    pub rows: usize,
+    pub cols: usize,
+    pub items: Vec<Value>,
+}
+
+#[derive(Clone, Debug)]
 pub enum Value {
     Num(Matrix),
+    Cplx(CMatrix),
     Str(String),
+    /// A linear system: transfer function, zero-pole-gain or state space.
+    Sys(Box<Sys>),
+    Struct(Box<BTreeMap<String, Value>>),
+    Cell(Box<Cell>),
+    Func(Rc<Func>),
+    Sym(Rc<Sym>),
 }
 
 impl Value {
@@ -98,9 +128,29 @@ impl Value {
     }
     pub fn type_name(&self) -> &'static str {
         match self {
-            Value::Num(_) => "matrix",
-            Value::Str(_) => "string",
+            Value::Num(_) => "double",
+            Value::Cplx(_) => "complex",
+            Value::Str(_) => "char",
+            Value::Sys(s) => s.class_name(),
+            Value::Struct(_) => "struct",
+            Value::Cell(_) => "cell",
+            Value::Func(_) => "function_handle",
+            Value::Sym(_) => "sym",
         }
+    }
+    /// Rows and columns, as `size` reports them.
+    pub fn dims(&self) -> (usize, usize) {
+        match self {
+            Value::Num(m) => (m.rows, m.cols),
+            Value::Cplx(m) => (m.rows, m.cols),
+            Value::Str(s) => (if s.is_empty() { 0 } else { 1 }, s.chars().count()),
+            Value::Cell(c) => (c.rows, c.cols),
+            Value::Sys(s) => s.io_size(),
+            Value::Struct(_) | Value::Func(_) | Value::Sym(_) => (1, 1),
+        }
+    }
+    pub fn str_from_chars(m: &Matrix) -> Value {
+        Value::Str(m.data.iter().map(|&c| char::from_u32(c as u32).unwrap_or('?')).collect())
     }
 }
 
@@ -157,7 +207,49 @@ impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Value::Num(m) => write!(f, "{m}"),
+            Value::Cplx(m) => write!(f, "{m}"),
             Value::Str(s) => write!(f, "{s}"),
+            Value::Sys(s) => write!(f, "{s}"),
+            Value::Struct(fields) => {
+                for (k, v) in fields.iter() {
+                    let text = match v {
+                        Value::Num(m) if m.is_scalar() => format!("{m}"),
+                        Value::Str(s) => format!("'{s}'"),
+                        Value::Sym(s) => format!("{s}"),
+                        Value::Func(fun) => format!("{}", Value::Func(fun.clone())),
+                        other => {
+                            let (r, c) = other.dims();
+                            format!("[{r}x{c} {}]", other.type_name())
+                        }
+                    };
+                    writeln!(f, "    {k}: {text}")?;
+                }
+                Ok(())
+            }
+            Value::Cell(c) => {
+                for r in 0..c.rows {
+                    write!(f, "  {{")?;
+                    for col in 0..c.cols {
+                        let v = &c.items[col * c.rows + r];
+                        let text = match v {
+                            Value::Str(s) => format!("'{s}'"),
+                            Value::Num(m) if m.is_scalar() => format!("{m}"),
+                            other => {
+                                let (rr, cc) = other.dims();
+                                format!("[{rr}x{cc} {}]", other.type_name())
+                            }
+                        };
+                        write!(f, " {text}")?;
+                    }
+                    writeln!(f, " }}")?;
+                }
+                Ok(())
+            }
+            Value::Func(fun) => match fun.as_ref() {
+                Func::Named(n) => write!(f, "@{n}"),
+                Func::Anon { text, .. } => write!(f, "{text}"),
+            },
+            Value::Sym(s) => write!(f, "{s}"),
         }
     }
 }

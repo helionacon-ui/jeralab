@@ -3,11 +3,14 @@
 //! language's public documentation; no other implementation's source was used.
 
 pub mod builtins;
+pub mod builtins_ctrl;
+pub mod builtins_more;
+pub mod complex;
 pub mod interp;
 pub mod lexer;
 pub mod linalg;
 pub mod parser;
 pub mod value;
 
-pub use interp::{Figure, Interp, Series};
+pub use interp::{Axes, Figure, Interp, LineStyle, Series};
 pub use value::{Matrix, Value};

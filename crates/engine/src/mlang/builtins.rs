@@ -1,7 +1,7 @@
 //! Built-in functions and commands. Each takes evaluated arguments and the number of outputs asked
 //! for, and returns its outputs (none for a command such as `disp` or `plot`).
 
-use super::interp::{Figure, Interp, R, Series, b, num, range, scalar};
+use super::interp::{Interp, R, b, num, range, scalar};
 use super::linalg;
 use super::value::{Matrix, Value};
 
@@ -168,31 +168,43 @@ const NAMES: &[&str] = &[
 
 pub fn exists(name: &str) -> bool {
     NAMES.contains(&name)
+        || super::builtins_more::NAMES.contains(&name)
+        || super::builtins_ctrl::NAMES.contains(&name)
+        || crate::sym::NAMES.contains(&name)
 }
 
-fn m1(v: f64) -> Vec<Value> {
+/// Every built-in name, sorted, for `help`.
+pub fn all_names() -> Vec<&'static str> {
+    let mut v: Vec<&'static str> =
+        NAMES.iter().chain(super::builtins_more::NAMES).chain(super::builtins_ctrl::NAMES).chain(crate::sym::NAMES).copied().collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+pub(crate) fn m1(v: f64) -> Vec<Value> {
     vec![Value::scalar(v)]
 }
 
-fn nm(m: Matrix) -> Vec<Value> {
+pub(crate) fn nm(m: Matrix) -> Vec<Value> {
     vec![Value::Num(m)]
 }
 
-fn arg_m(args: &[Value], k: usize, f: &str) -> R<Matrix> {
+pub(crate) fn arg_m(args: &[Value], k: usize, f: &str) -> R<Matrix> {
     match args.get(k) {
         Some(v) => num(v.clone()),
         None => Err(format!("{f}: needs at least {} argument(s)", k + 1)),
     }
 }
 
-fn arg_s(args: &[Value], k: usize, f: &str) -> R<f64> {
+pub(crate) fn arg_s(args: &[Value], k: usize, f: &str) -> R<f64> {
     match args.get(k) {
         Some(v) => scalar(v, &format!("argument {} of {f}", k + 1)),
         None => Err(format!("{f}: needs at least {} argument(s)", k + 1)),
     }
 }
 
-fn arg_str(args: &[Value], k: usize) -> Option<String> {
+pub(crate) fn arg_str(args: &[Value], k: usize) -> Option<String> {
     match args.get(k) {
         Some(Value::Str(s)) => Some(s.clone()),
         _ => None,
@@ -200,7 +212,7 @@ fn arg_str(args: &[Value], k: usize) -> Option<String> {
 }
 
 /// Size arguments of zeros/ones/rand: (), (n), (r, c) or ([r c]).
-fn dims(args: &[Value], f: &str) -> R<(usize, usize)> {
+pub(crate) fn dims(args: &[Value], f: &str) -> R<(usize, usize)> {
     let to =
         |v: f64| -> R<usize> { if v < 0.0 || v != v.trunc() || v > 1e8 { Err(format!("{f}: sizes must be whole numbers")) } else { Ok(v as usize) } };
     let (r, c) = match args.len() {
@@ -218,7 +230,7 @@ fn dims(args: &[Value], f: &str) -> R<(usize, usize)> {
 }
 
 /// Applies `f` down each column (or along a vector), as sum/max/mean do.
-fn reduce(m: &Matrix, f: impl Fn(&[f64]) -> f64) -> Matrix {
+pub(crate) fn reduce(m: &Matrix, f: impl Fn(&[f64]) -> f64) -> Matrix {
     if m.is_vector() {
         return Matrix::scalar(f(&m.data));
     }
@@ -229,7 +241,7 @@ fn reduce(m: &Matrix, f: impl Fn(&[f64]) -> f64) -> Matrix {
     Matrix::row(out)
 }
 
-fn cumulative(m: &Matrix, f: impl Fn(f64, f64) -> f64) -> Matrix {
+pub(crate) fn cumulative(m: &Matrix, f: impl Fn(f64, f64) -> f64) -> Matrix {
     let mut out = m.clone();
     out.logical = false;
     let (len, groups) = if m.is_vector() { (m.len(), 1) } else { (m.rows, m.cols) };
@@ -240,41 +252,6 @@ fn cumulative(m: &Matrix, f: impl Fn(f64, f64) -> f64) -> Matrix {
         }
     }
     out
-}
-
-fn extreme(args: &[Value], nout: usize, f: &str, better: fn(f64, f64) -> bool) -> R<Vec<Value>> {
-    let a = arg_m(args, 0, f)?;
-    if args.len() >= 2 {
-        let bm = arg_m(args, 1, f)?;
-        if !bm.is_empty() {
-            return Ok(nm(super::interp::broadcast(&a, &bm, |x, y| if better(y, x) { y } else { x }, f)?));
-        }
-    }
-    if a.is_empty() {
-        return Ok(vec![Value::Num(Matrix::empty()), Value::Num(Matrix::empty())]);
-    }
-    let pick = |s: &[f64]| -> (f64, usize) {
-        let mut best = (f64::NAN, 0);
-        for (k, &v) in s.iter().enumerate() {
-            if !v.is_nan() && (best.0.is_nan() || better(v, best.0)) {
-                best = (v, k);
-            }
-        }
-        best
-    };
-    if a.is_vector() {
-        let (v, k) = pick(&a.data);
-        return Ok(vec![Value::scalar(v), Value::scalar(k as f64 + 1.0)]);
-    }
-    let mut vals = Vec::new();
-    let mut idx = Vec::new();
-    for c in 0..a.cols {
-        let (v, k) = pick(&a.data[c * a.rows..(c + 1) * a.rows]);
-        vals.push(v);
-        idx.push(k as f64 + 1.0);
-    }
-    let _ = nout;
-    Ok(vec![Value::Num(Matrix::row(vals)), Value::Num(Matrix::row(idx))])
 }
 
 /// printf-style formatting: %d %i %u %f %e %g %s %c %x %%, with flags, width and precision.
@@ -289,7 +266,13 @@ pub fn format(fmt: &str, args: &[Value]) -> R<String> {
     for a in args {
         match a {
             Value::Num(m) => items.extend(m.data.iter().map(|v| Item::N(*v))),
+            Value::Cplx(m) => items.extend(m.data.iter().map(|v| Item::N(v.re))),
             Value::Str(s) => items.push(Item::S(s.clone())),
+            Value::Sym(s) => match s.to_number() {
+                Some(v) => items.push(Item::N(v)),
+                None => items.push(Item::S(s.to_string())),
+            },
+            other => items.push(Item::S(other.to_string().trim().to_string())),
         }
     }
     let chars: Vec<char> = fmt.chars().collect();
@@ -408,7 +391,7 @@ fn unescape(s: &str) -> String {
     out
 }
 
-fn sci(v: f64, p: usize) -> String {
+pub(crate) fn sci(v: f64, p: usize) -> String {
     let s = format!("{v:.p$e}");
     // Rust writes 1.5e2; the language writes 1.5e+02.
     match s.split_once('e') {
@@ -420,7 +403,7 @@ fn sci(v: f64, p: usize) -> String {
     }
 }
 
-fn general(v: f64, p: usize) -> String {
+pub(crate) fn general(v: f64, p: usize) -> String {
     if v == 0.0 || !v.is_finite() {
         return short(v);
     }
@@ -455,88 +438,11 @@ pub fn short(v: f64) -> String {
     }
 }
 
-/// Plot arguments: y | x, y | x, y, fmt | x1, y1, x2, y2, …
-fn plot_series(args: &[Value]) -> R<Vec<Series>> {
-    let mut out = Vec::new();
-    let mut k = 0;
-    let mut pending: Vec<Matrix> = Vec::new();
-    let flush = |pending: &mut Vec<Matrix>, fmt: Option<&str>, out: &mut Vec<Series>| -> R<()> {
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let (x, y) = if pending.len() == 1 {
-            let y = pending.remove(0);
-            (Matrix::row((1..=y.len().max(if y.is_vector() { 0 } else { y.rows })).map(|v| v as f64).collect()), y)
-        } else {
-            let y = pending.remove(1);
-            let x = pending.remove(0);
-            (x, y)
-        };
-        let (color, dashed) = match fmt {
-            Some(f) => (f.chars().find(|c| "rgbcmykw".contains(*c)), f.contains("--") || f.contains(':')),
-            None => (None, false),
-        };
-        // A matrix y draws one line per column.
-        let ys: Vec<Vec<f64>> = if y.is_vector() {
-            vec![y.data.clone()]
-        } else if x.is_vector() && x.len() == y.cols && x.len() != y.rows {
-            let t = y.transpose();
-            (0..t.cols).map(|c| t.data[c * t.rows..(c + 1) * t.rows].to_vec()).collect()
-        } else {
-            (0..y.cols).map(|c| y.data[c * y.rows..(c + 1) * y.rows].to_vec()).collect()
-        };
-        for yv in ys {
-            if x.len() != yv.len() {
-                return Err(format!("plot: x has {} points but y has {}", x.len(), yv.len()));
-            }
-            out.push(Series { x: x.data.clone(), y: yv, label: None, color, dashed });
-        }
-        Ok(())
-    };
-    while k < args.len() {
-        match &args[k] {
-            Value::Str(f) => {
-                let f = f.clone();
-                flush(&mut pending, Some(&f), &mut out)?;
-            }
-            Value::Num(m) => {
-                if pending.len() == 2 {
-                    flush(&mut pending, None, &mut out)?;
-                }
-                pending.push(m.clone());
-            }
-        }
-        k += 1;
-    }
-    flush(&mut pending, None, &mut out)?;
-    Ok(out)
-}
-
-fn figure_mut(it: &mut Interp) -> &mut Figure {
-    let idx = match it.current_fig {
-        Some(i) if i < it.figures.len() => i,
-        _ => {
-            it.figures.push(Figure::default());
-            it.figures.len() - 1
-        }
-    };
-    it.current_fig = Some(idx);
-    &mut it.figures[idx]
-}
-
-fn on_off(args: &[Value], current: bool) -> bool {
-    match arg_str(args, 0).as_deref() {
-        Some("on") => true,
-        Some("off") => false,
-        _ => !current,
-    }
-}
-
-fn polyval(p: &Matrix, x: &Matrix) -> Matrix {
+pub(crate) fn polyval(p: &Matrix, x: &Matrix) -> Matrix {
     x.map(|xv| p.data.iter().fold(0.0, |acc, c| acc * xv + c))
 }
 
-fn conv(a: &[f64], bb: &[f64]) -> Vec<f64> {
+pub(crate) fn conv(a: &[f64], bb: &[f64]) -> Vec<f64> {
     if a.is_empty() || bb.is_empty() {
         return Vec::new();
     }
@@ -549,7 +455,7 @@ fn conv(a: &[f64], bb: &[f64]) -> Vec<f64> {
     out
 }
 
-fn rng_next(it: &mut Interp) -> f64 {
+pub(crate) fn rng_next(it: &mut Interp) -> f64 {
     // xorshift64*: a uniform number in [0, 1).
     let mut x = it.rng;
     x ^= x >> 12;
@@ -559,47 +465,16 @@ fn rng_next(it: &mut Interp) -> f64 {
     (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
 }
 
-fn lti_args(args: &[Value], f: &str) -> R<(Vec<f64>, Vec<f64>, Option<f64>)> {
-    let n = arg_m(args, 0, f)?;
-    let d = arg_m(args, 1, &format!("{f} (numerator and denominator, as in {f}(num, den))"))?;
-    let t = if args.len() > 2 { Some(arg_m(args, 2, f)?) } else { None };
-    let t_end = t.map(|t| t.data.last().copied().unwrap_or(10.0));
-    Ok((n.data, d.data, t_end))
-}
-
-fn response_cmd(it: &mut Interp, args: &[Value], nout: usize, f: &str) -> R<Vec<Value>> {
-    let (n, d, t_end) = lti_args(args, f)?;
-    let t_end = t_end.unwrap_or_else(|| crate::lti::settle_time(&d));
-    let dt = t_end / 1000.0;
-    let (ts, ys) = match f {
-        "impulse" => {
-            // The impulse response is the step response of s·G(s).
-            let mut ns = n.clone();
-            ns.push(0.0);
-            crate::lti::response(&ns, &d, |_| 1.0, t_end, dt)?
-        }
-        _ => crate::lti::response(&n, &d, |_| 1.0, t_end, dt)?,
-    };
-    let y = Matrix::new(ys.len(), 1, ys);
-    let t = Matrix::new(ts.len(), 1, ts);
-    if nout >= 2 {
-        return Ok(vec![Value::Num(y), Value::Num(t)]);
-    }
-    let fig = {
-        if !it.hold {
-            it.current_fig = None;
-        }
-        figure_mut(it)
-    };
-    fig.series.push(Series { x: t.data, y: y.data, label: None, color: None, dashed: false });
-    fig.title = if f == "impulse" { "Respuesta al impulso".into() } else { "Respuesta al escalón".into() };
-    fig.xlabel = "Tiempo (s)".into();
-    fig.ylabel = "Amplitud".into();
-    fig.grid = true;
-    Ok(Vec::new())
-}
-
 pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Value>> {
+    if let Some(r) = crate::sym::builtin(it, name, args, nout) {
+        return r;
+    }
+    if let Some(r) = super::builtins_more::call(it, name, args, nout) {
+        return r;
+    }
+    if let Some(r) = super::builtins_ctrl::call(it, name, args, nout) {
+        return r;
+    }
     let f = name;
     let unary = |g: fn(f64) -> f64| -> R<Vec<Value>> { Ok(nm(arg_m(args, 0, f)?.map(g))) };
     match name {
@@ -610,8 +485,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
         "eps" => Ok(m1(f64::EPSILON)),
         "true" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![1.0]))]),
         "false" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![0.0]))]),
-        "sin" => unary(f64::sin),
-        "cos" => unary(f64::cos),
         "tan" => unary(f64::tan),
         "asin" => unary(f64::asin),
         "acos" => unary(f64::acos),
@@ -619,18 +492,8 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
         "sinh" => unary(f64::sinh),
         "cosh" => unary(f64::cosh),
         "tanh" => unary(f64::tanh),
-        "exp" => unary(f64::exp),
-        "log" => unary(f64::ln),
         "log10" => unary(f64::log10),
         "log2" => unary(f64::log2),
-        "sqrt" => {
-            let m = arg_m(args, 0, f)?;
-            if m.data.iter().any(|v| *v < 0.0) {
-                return Err("sqrt of a negative number gives a complex result, which is not supported yet".into());
-            }
-            Ok(nm(m.map(f64::sqrt)))
-        }
-        "abs" => unary(f64::abs),
         "floor" => unary(f64::floor),
         "ceil" => unary(f64::ceil),
         "round" => unary(f64::round),
@@ -660,7 +523,7 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
         }
         "primes" => {
             let n = arg_s(args, 0, f)? as u64;
-            Ok(nm(Matrix::row((2..=n).filter(|v| (2..=((*v as f64).sqrt() as u64)).all(|d| v % d != 0)).map(|v| v as f64).collect())))
+            Ok(nm(Matrix::row((2..=n).filter(|v| (2..=((*v as f64).sqrt() as u64)).all(|d| !v.is_multiple_of(d))).map(|v| v as f64).collect())))
         }
         "atan2" => Ok(nm(super::interp::broadcast(&arg_m(args, 0, f)?, &arg_m(args, 1, f)?, f64::atan2, f)?)),
         "hypot" => Ok(nm(super::interp::broadcast(&arg_m(args, 0, f)?, &arg_m(args, 1, f)?, f64::hypot, f)?)),
@@ -698,47 +561,8 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             let k = arg_s(args, 1, f)?;
             Ok(m1((0..k as u64).fold(1.0, |acc, i| acc * (n - i as f64) / (i as f64 + 1.0)).round()))
         }
-        "size" => {
-            let (r, c) = match args.first() {
-                Some(Value::Str(s)) => (1, s.chars().count()),
-                Some(v) => {
-                    let m = num(v.clone())?;
-                    (m.rows, m.cols)
-                }
-                None => return Err("size: needs an argument".into()),
-            };
-            if args.len() >= 2 {
-                let d = arg_s(args, 1, f)?;
-                return Ok(m1(if d == 1.0 {
-                    r as f64
-                } else if d == 2.0 {
-                    c as f64
-                } else {
-                    1.0
-                }));
-            }
-            if nout >= 2 {
-                return Ok(vec![Value::scalar(r as f64), Value::scalar(c as f64)]);
-            }
-            Ok(nm(Matrix::row(vec![r as f64, c as f64])))
-        }
-        "numel" => {
-            let m = arg_m(args, 0, f)?;
-            Ok(m1(m.len() as f64))
-        }
-        "length" => {
-            let m = arg_m(args, 0, f)?;
-            Ok(m1(if m.is_empty() { 0.0 } else { m.rows.max(m.cols) as f64 }))
-        }
         "rows" => Ok(m1(arg_m(args, 0, f)?.rows as f64)),
         "columns" => Ok(m1(arg_m(args, 0, f)?.cols as f64)),
-        "isempty" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![b(arg_m(args, 0, f)?.is_empty())]))]),
-        "isscalar" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![b(arg_m(args, 0, f)?.is_scalar())]))]),
-        "isvector" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![b(arg_m(args, 0, f)?.is_vector())]))]),
-        "isrow" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![b(arg_m(args, 0, f)?.rows == 1)]))]),
-        "iscolumn" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![b(arg_m(args, 0, f)?.cols == 1)]))]),
-        "isnumeric" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![b(matches!(args.first(), Some(Value::Num(_))))]))]),
-        "ischar" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![b(matches!(args.first(), Some(Value::Str(_))))]))]),
         "zeros" => {
             let (r, c) = dims(args, f)?;
             Ok(nm(Matrix::filled(r, c, 0.0)))
@@ -784,9 +608,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             Ok(nm(Matrix::row(if name == "logspace" { pts.into_iter().map(|v| 10f64.powf(v)).collect() } else { pts })))
         }
         "colon" => Ok(nm(range(arg_s(args, 0, f)?, if args.len() > 2 { arg_s(args, 1, f)? } else { 1.0 }, arg_s(args, args.len() - 1, f)?)?)),
-        "sum" => Ok(nm(reduce(&arg_m(args, 0, f)?, |s| s.iter().sum()))),
-        "prod" => Ok(nm(reduce(&arg_m(args, 0, f)?, |s| s.iter().product()))),
-        "mean" => Ok(nm(reduce(&arg_m(args, 0, f)?, |s| s.iter().sum::<f64>() / s.len() as f64))),
         "median" => Ok(nm(reduce(&arg_m(args, 0, f)?, |s| {
             let mut v = s.to_vec();
             v.sort_by(f64::total_cmp);
@@ -809,27 +630,7 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             })))
         }
         "nnz" => Ok(m1(arg_m(args, 0, f)?.data.iter().filter(|v| **v != 0.0).count() as f64)),
-        "cumsum" => Ok(nm(cumulative(&arg_m(args, 0, f)?, |a, bb| a + bb))),
         "cumprod" => Ok(nm(cumulative(&arg_m(args, 0, f)?, |a, bb| a * bb))),
-        "max" => extreme(args, nout, f, |a, bb| a > bb),
-        "min" => extreme(args, nout, f, |a, bb| a < bb),
-        "sort" => {
-            let m = arg_m(args, 0, f)?;
-            let desc = arg_str(args, 1).is_some_and(|s| s.eq_ignore_ascii_case("descend"));
-            let mut idx: Vec<usize> = (0..m.len()).collect();
-            if m.is_vector() {
-                idx.sort_by(|&a, &bb| if desc { m.data[bb].total_cmp(&m.data[a]) } else { m.data[a].total_cmp(&m.data[bb]) });
-                let sorted: Vec<f64> = idx.iter().map(|&k| m.data[k]).collect();
-                let order: Vec<f64> = idx.iter().map(|&k| k as f64 + 1.0).collect();
-                return Ok(vec![Value::Num(Matrix::new(m.rows, m.cols, sorted)), Value::Num(Matrix::new(m.rows, m.cols, order))]);
-            }
-            let mut out = m.clone();
-            for c in 0..m.cols {
-                let s = &mut out.data[c * m.rows..(c + 1) * m.rows];
-                s.sort_by(|a, bb| if desc { bb.total_cmp(a) } else { a.total_cmp(bb) });
-            }
-            Ok(nm(out))
-        }
         "unique" => {
             let m = arg_m(args, 0, f)?;
             let mut v = m.data.clone();
@@ -841,12 +642,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             let a = arg_m(args, 0, f)?;
             let s = arg_m(args, 1, f)?;
             Ok(nm(Matrix::logical(a.rows, a.cols, a.data.iter().map(|v| b(s.data.contains(v))).collect())))
-        }
-        "find" => {
-            let m = arg_m(args, 0, f)?;
-            let k: Vec<f64> = m.data.iter().enumerate().filter(|(_, v)| **v != 0.0).map(|(k, _)| k as f64 + 1.0).collect();
-            let n = k.len();
-            Ok(nm(if m.rows == 1 { Matrix::row(k) } else { Matrix::new(n, 1, k) }))
         }
         "any" => {
             let m = arg_m(args, 0, f)?;
@@ -860,9 +655,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             r.logical = true;
             Ok(nm(r))
         }
-        "transpose" => Ok(nm(arg_m(args, 0, f)?.transpose())),
-        "inv" => Ok(nm(linalg::inverse(&arg_m(args, 0, f)?)?)),
-        "det" => Ok(m1(linalg::det(&arg_m(args, 0, f)?)?)),
         "trace" => {
             let m = arg_m(args, 0, f)?;
             Ok(m1((0..m.rows.min(m.cols)).map(|k| m.get(k, k)).sum()))
@@ -938,20 +730,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
                 }
             }
             Ok(nm(out))
-        }
-        "diag" => {
-            let m = arg_m(args, 0, f)?;
-            if m.is_vector() {
-                let n = m.len();
-                let mut out = Matrix::filled(n, n, 0.0);
-                for (k, v) in m.data.iter().enumerate() {
-                    out.set(k, k, *v);
-                }
-                Ok(nm(out))
-            } else {
-                let n = m.rows.min(m.cols);
-                Ok(nm(Matrix::new(n, 1, (0..n).map(|k| m.get(k, k)).collect())))
-            }
         }
         "reshape" => {
             let m = arg_m(args, 0, f)?;
@@ -1030,7 +808,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
                 f64::NAN
             })))
         }
-        "polyval" => Ok(nm(polyval(&arg_m(args, 0, f)?, &arg_m(args, 1, f)?))),
         "polyfit" => {
             let x = arg_m(args, 0, f)?.data;
             let y = arg_m(args, 1, f)?.data;
@@ -1047,32 +824,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             let rhs = super::interp::matmul(&vt, &Matrix::new(y.len(), 1, y))?;
             let p = super::interp::matmul(&linalg::inverse(&a)?, &rhs)?;
             Ok(nm(p.transpose()))
-        }
-        "roots" => {
-            let r = linalg::roots(&arg_m(args, 0, f)?.data);
-            if r.iter().any(|(_, im)| *im != 0.0) {
-                // No complex numbers yet: print them and return the real parts.
-                let txt: Vec<String> =
-                    r.iter()
-                        .map(|(re, im)| {
-                            if *im == 0.0 { short(*re) } else { format!("{} {} {}i", short(*re), if *im < 0.0 { '-' } else { '+' }, short(im.abs())) }
-                        })
-                        .collect();
-                it.out.push_str(&format!("roots (complex, shown as text): {}\n", txt.join(",  ")));
-                if nout == 0 {
-                    return Ok(Vec::new());
-                }
-            }
-            let n = r.len();
-            Ok(nm(Matrix::new(n, 1, r.into_iter().map(|(re, _)| re).collect())))
-        }
-        "poly" => {
-            let r = arg_m(args, 0, f)?;
-            let mut p = vec![1.0];
-            for v in &r.data {
-                p = conv(&p, &[1.0, -v]);
-            }
-            Ok(nm(Matrix::row(p)))
         }
         "conv" => Ok(nm(Matrix::row(conv(&arg_m(args, 0, f)?.data, &arg_m(args, 1, f)?.data)))),
         "deconv" => {
@@ -1094,18 +845,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             }
             Ok(vec![Value::Num(Matrix::row(q)), Value::Num(Matrix::row(r))])
         }
-        "disp" | "display" => {
-            match args.first() {
-                Some(Value::Str(s)) => it.out.push_str(&format!("{s}\n")),
-                Some(Value::Num(m)) => {
-                    let s = format!("{m}");
-                    it.out.push_str(s.trim_start_matches('\n'));
-                    it.out.push('\n');
-                }
-                None => return Err("disp: needs an argument".into()),
-            }
-            Ok(Vec::new())
-        }
         "fprintf" | "printf" => {
             let fmt = arg_str(args, 0).ok_or("fprintf: the first argument must be a format string")?;
             let s = format(&fmt, &args[1..])?;
@@ -1126,20 +865,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             it.out.push_str(&format!("warning: {s}\n"));
             Ok(Vec::new())
         }
-        "num2str" => match args.first() {
-            Some(Value::Str(s)) => Ok(vec![Value::Str(s.clone())]),
-            Some(Value::Num(m)) => {
-                if args.len() > 1 {
-                    if let Some(fmt) = arg_str(args, 1) {
-                        return Ok(vec![Value::Str(format(&fmt, &args[..1])?)]);
-                    }
-                    let p = arg_s(args, 1, f)? as usize;
-                    return Ok(vec![Value::Str(m.data.iter().map(|v| general(*v, p)).collect::<Vec<_>>().join("  "))]);
-                }
-                Ok(vec![Value::Str(m.data.iter().map(|v| short(*v)).collect::<Vec<_>>().join("  "))])
-            }
-            None => Err("num2str: needs an argument".into()),
-        },
         "mat2str" => {
             let m = arg_m(args, 0, f)?;
             if m.is_scalar() {
@@ -1164,73 +889,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             1,
             vec![b(matches!((args.first(), args.get(1)), (Some(Value::Str(a)), Some(Value::Str(c))) if a == c))],
         ))]),
-        "plot" | "stairs" | "stem" => {
-            let series = plot_series(args)?;
-            if !it.hold {
-                if let Some(i) = it.current_fig
-                    && i < it.figures.len()
-                {
-                    it.figures[i].series.clear();
-                } else {
-                    it.current_fig = None;
-                }
-            }
-            figure_mut(it).series.extend(series);
-            Ok(Vec::new())
-        }
-        "title" | "xlabel" | "ylabel" => {
-            let s = arg_str(args, 0).unwrap_or_default();
-            let fig = figure_mut(it);
-            match name {
-                "title" => fig.title = s,
-                "xlabel" => fig.xlabel = s,
-                _ => fig.ylabel = s,
-            }
-            Ok(Vec::new())
-        }
-        "legend" => {
-            let labels: Vec<String> = args.iter().filter_map(|a| if let Value::Str(s) = a { Some(s.clone()) } else { None }).collect();
-            let fig = figure_mut(it);
-            for (s, l) in fig.series.iter_mut().zip(labels) {
-                s.label = Some(l);
-            }
-            Ok(Vec::new())
-        }
-        "grid" => {
-            let fig = figure_mut(it);
-            fig.grid = on_off(args, fig.grid);
-            Ok(Vec::new())
-        }
-        "hold" => {
-            it.hold = on_off(args, it.hold);
-            Ok(Vec::new())
-        }
-        "figure" => {
-            it.figures.push(Figure::default());
-            it.current_fig = Some(it.figures.len() - 1);
-            Ok(Vec::new())
-        }
-        "clf" => {
-            if let Some(i) = it.current_fig
-                && let Some(fig) = it.figures.get_mut(i)
-            {
-                *fig = Figure::default();
-            }
-            Ok(Vec::new())
-        }
-        "close" => {
-            if arg_str(args, 0).as_deref() == Some("all") {
-                it.figures.clear();
-                it.current_fig = None;
-            } else if let Some(i) = it.current_fig
-                && i < it.figures.len()
-            {
-                it.figures.remove(i);
-                it.current_fig = if it.figures.is_empty() { None } else { Some(it.figures.len() - 1) };
-            }
-            Ok(Vec::new())
-        }
-        "axis" => Ok(Vec::new()),
         "clc" => {
             it.out.clear();
             it.clear_screen = true;
@@ -1251,62 +909,6 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
         "format" | "tic" => Ok(Vec::new()),
         "toc" => {
             it.out.push_str("toc: there is no wall clock in scripts yet\n");
-            Ok(Vec::new())
-        }
-        "who" | "whos" => {
-            let mut s = String::from("Variables:\n");
-            for (k, v) in &it.vars {
-                let size = match v {
-                    Value::Num(m) => format!("{}x{}", m.rows, m.cols),
-                    Value::Str(t) => format!("1x{}", t.chars().count()),
-                };
-                s.push_str(&format!("  {k:<12} {size:<10} {}\n", v.type_name()));
-            }
-            it.out.push_str(&s);
-            Ok(Vec::new())
-        }
-        "exist" => {
-            let n = arg_str(args, 0).unwrap_or_default();
-            Ok(m1(if it.vars.contains_key(&n) {
-                1.0
-            } else if exists(&n) {
-                5.0
-            } else {
-                0.0
-            }))
-        }
-        "isfield" => Ok(m1(0.0)),
-        "step" | "impulse" => response_cmd(it, args, nout, name),
-        "lsim" => {
-            let n = arg_m(args, 0, f)?.data;
-            let d = arg_m(args, 1, f)?.data;
-            let u = arg_m(args, 2, f)?.data;
-            let t = arg_m(args, 3, f)?.data;
-            if u.len() != t.len() || t.len() < 2 {
-                return Err("lsim(num, den, u, t): u and t need the same length (2 or more)".into());
-            }
-            let dt = t[1] - t[0];
-            let t0 = t[0];
-            let uu = u.clone();
-            let (_, ys) = crate::lti::response(
-                &n,
-                &d,
-                move |tt| {
-                    let k = (((tt - t0) / dt).floor().max(0.0) as usize).min(uu.len() - 1);
-                    uu[k]
-                },
-                t[t.len() - 1] - t0,
-                dt,
-            )?;
-            Ok(nm(Matrix::new(ys.len(), 1, ys)))
-        }
-        "help" => {
-            it.out.push_str("Functions available: ");
-            let mut names: Vec<&str> = NAMES.to_vec();
-            names.sort_unstable();
-            names.dedup();
-            it.out.push_str(&names.join(", "));
-            it.out.push('\n');
             Ok(Vec::new())
         }
         "version" | "ver" => Ok(vec![Value::Str(format!("OctaveCraft {}", env!("CARGO_PKG_VERSION")))]),

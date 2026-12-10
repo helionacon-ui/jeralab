@@ -1,13 +1,15 @@
 //! Runs parsed statements against a workspace of variables, collecting printed text and figures.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
 use super::builtins;
+use super::complex::{self, C, CMatrix, c};
 use super::lexer::lex;
-use super::parser::{Expr, LValue, Parser, Stmt};
-use super::value::{Matrix, Value};
+use super::parser::{Access, Expr, FuncDef, LValue, Parser, Stmt};
+use super::value::{Cell, Func, Matrix, Value};
 
-/// One line drawn by `plot`.
+/// One line drawn by `plot` and its relatives.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Series {
     pub x: Vec<f64>,
@@ -16,35 +18,106 @@ pub struct Series {
     /// A colour letter from the format string (`'r'`, `'b--'`), if one was given.
     pub color: Option<char>,
     pub dashed: bool,
+    /// A marker at each point: `o`, `x`, `*`, `.`, `+`, `s`, `d`, `^`.
+    pub marker: Option<char>,
+    /// Draw the line between points (false for markers only, `plot(x, y, 'o')`).
+    pub line: bool,
+    /// Draw as a staircase (`stairs`) or as stems (`stem`).
+    pub style: LineStyle,
+    /// A thinner, greyer line: grids and asymptotes drawn by `sgrid`, `zgrid`, `rlocus`.
+    pub guide: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum LineStyle {
+    #[default]
+    Plain,
+    Stairs,
+    Stem,
+}
+
+impl Series {
+    pub fn line(x: Vec<f64>, y: Vec<f64>) -> Self {
+        Self { x, y, label: None, color: None, dashed: false, marker: None, line: true, style: LineStyle::Plain, guide: false }
+    }
+}
+
+/// One set of axes.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Figure {
+pub struct Axes {
     pub title: String,
     pub xlabel: String,
     pub ylabel: String,
     pub grid: bool,
     pub series: Vec<Series>,
+    pub xlog: bool,
+    pub ylog: bool,
+    pub xlim: Option<(f64, f64)>,
+    pub ylim: Option<(f64, f64)>,
+    /// Same scale on both axes (`axis equal`, pole-zero maps).
+    pub equal: bool,
+    /// Text placed on the plot.
+    pub notes: Vec<(f64, f64, String)>,
 }
 
-/// What a statement asks of the loop around it.
+/// A figure: a grid of axes (`subplot`), most often just one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Figure {
+    pub rows: usize,
+    pub cols: usize,
+    /// (position 0-based in the grid, axes), in the order they were made.
+    pub axes: Vec<(usize, Axes)>,
+    pub current: usize,
+    /// The super-title (`sgtitle`).
+    pub title: String,
+}
+
+impl Figure {
+    pub fn single() -> Self {
+        Self { rows: 1, cols: 1, axes: vec![(0, Axes::default())], current: 0, title: String::new() }
+    }
+    /// The axes drawing goes to, made if missing.
+    pub fn axes_mut(&mut self) -> &mut Axes {
+        if self.rows == 0 {
+            self.rows = 1;
+            self.cols = 1;
+        }
+        let pos = self.current;
+        let k = match self.axes.iter().position(|(p, _)| *p == pos) {
+            Some(k) => k,
+            None => {
+                self.axes.push((pos, Axes::default()));
+                self.axes.len() - 1
+            }
+        };
+        &mut self.axes[k].1
+    }
+}
+
+/// What a statement asks of the code around it.
 enum Flow {
     Next,
     Break,
     Continue,
+    Return,
 }
 
 pub struct Interp {
     pub vars: BTreeMap<String, Value>,
+    /// Functions defined in scripts, by name.
+    pub functions: HashMap<String, Rc<FuncDef>>,
     pub out: String,
     pub figures: Vec<Figure>,
-    /// `hold on`: the next `plot` adds to the current figure.
+    /// `hold on`: the next `plot` adds to the current axes.
     pub hold: bool,
     pub(crate) current_fig: Option<usize>,
     pub(crate) rng: u64,
     /// Set by `clc`, for the console to clear its scrollback.
     pub clear_screen: bool,
+    /// `format long`: 15 significant digits.
+    pub long_format: bool,
     steps: u64,
+    depth: usize,
 }
 
 /// A script stops after this many statements, so an endless loop can't freeze the app.
@@ -58,17 +131,50 @@ impl Default for Interp {
     }
 }
 
+/// Identifiers an expression reads (for what an anonymous function captures).
+fn idents(e: &Expr, out: &mut Vec<String>) {
+    match e {
+        Expr::Ident(n) => out.push(n.clone()),
+        Expr::Call(n, args) => {
+            out.push(n.clone());
+            args.iter().for_each(|a| idents(a, out));
+        }
+        Expr::Unary(_, a) | Expr::Transpose(a, _) | Expr::Field(a, _) => idents(a, out),
+        Expr::Binary(_, a, b) => {
+            idents(a, out);
+            idents(b, out);
+        }
+        Expr::Range(a, s, b) => {
+            idents(a, out);
+            if let Some(s) = s {
+                idents(s, out);
+            }
+            idents(b, out);
+        }
+        Expr::Index(a, args) | Expr::CellIndex(a, args) => {
+            idents(a, out);
+            args.iter().for_each(|x| idents(x, out));
+        }
+        Expr::Matrix(rows) | Expr::CellLit(rows) => rows.iter().flatten().for_each(|x| idents(x, out)),
+        Expr::Anon(_, body, _) => idents(body, out),
+        Expr::Num(_) | Expr::Imag(_) | Expr::Str(_) | Expr::All | Expr::End | Expr::FuncRef(_) => {}
+    }
+}
+
 impl Interp {
     pub fn new() -> Self {
         Self {
             vars: BTreeMap::new(),
+            functions: HashMap::new(),
             out: String::new(),
             figures: Vec::new(),
             hold: false,
             current_fig: None,
             rng: 0x2545_F491_4F6C_DD1D,
             clear_screen: false,
+            long_format: false,
             steps: 0,
+            depth: 0,
         }
     }
 
@@ -76,19 +182,14 @@ impl Interp {
     pub fn run(&mut self, src: &str) -> R<()> {
         let toks = lex(src)?;
         let prog = Parser::new(toks).program()?;
-        self.steps = 0;
-        match self.block(&prog)? {
-            Flow::Next => Ok(()),
-            _ => Err("'break' or 'continue' outside a loop".into()),
+        for f in prog.functions {
+            self.functions.insert(f.name.clone(), Rc::new(f));
         }
-    }
-
-    /// Evaluates one expression, for a block parameter such as `2*K` or `[1 3 2]`.
-    pub fn eval_str(&mut self, src: &str) -> R<Matrix> {
-        let e = Self::parse_expr(src)?;
-        match self.eval(&e, &[])? {
-            Value::Num(m) => Ok(m),
-            Value::Str(_) => Err(format!("'{src}' is text, not a number")),
+        self.steps = 0;
+        self.depth = 0;
+        match self.block(&prog.body)? {
+            Flow::Next | Flow::Return => Ok(()),
+            _ => Err("'break' or 'continue' outside a loop".into()),
         }
     }
 
@@ -101,6 +202,23 @@ impl Interp {
         self.eval(e, &[])
     }
 
+    /// Evaluates one expression to a real matrix, for a block parameter such as `2*K`.
+    pub fn eval_str(&mut self, src: &str) -> R<Matrix> {
+        let e = Self::parse_expr(src)?;
+        match self.eval(&e, &[])? {
+            Value::Num(m) => Ok(m),
+            Value::Str(_) => Err(format!("'{src}' is text, not a number")),
+            Value::Cplx(_) => Err(format!("'{src}' is complex; a block needs a real number")),
+            other => num(other),
+        }
+    }
+
+    /// Evaluates one expression to any value.
+    pub fn eval_value(&mut self, src: &str) -> R<Value> {
+        let e = Self::parse_expr(src)?;
+        self.eval(&e, &[])
+    }
+
     pub fn take_output(&mut self) -> String {
         std::mem::take(&mut self.out)
     }
@@ -109,12 +227,17 @@ impl Interp {
         self.vars.insert(name.to_string(), v);
     }
 
+    fn tick(&mut self) -> R<()> {
+        self.steps += 1;
+        if self.steps > STEP_LIMIT {
+            return Err("stopped: the script ran too long (an endless loop?)".into());
+        }
+        Ok(())
+    }
+
     fn block(&mut self, stmts: &[Stmt]) -> R<Flow> {
         for s in stmts {
-            self.steps += 1;
-            if self.steps > STEP_LIMIT {
-                return Err("stopped: the script ran too long (an endless loop?)".into());
-            }
+            self.tick()?;
             match self.stmt(s)? {
                 Flow::Next => {}
                 f => return Ok(f),
@@ -123,15 +246,26 @@ impl Interp {
         Ok(Flow::Next)
     }
 
+    fn loop_body(&mut self, body: &[Stmt]) -> R<Option<Flow>> {
+        Ok(match self.block(body)? {
+            Flow::Break => Some(Flow::Next),
+            Flow::Return => Some(Flow::Return),
+            Flow::Next | Flow::Continue => None,
+        })
+    }
+
     fn stmt(&mut self, s: &Stmt) -> R<Flow> {
         match s {
             Stmt::Expr { e, print, line } => {
                 // A bare call to a command (`plot(...)`, `disp(...)`) leaves no `ans`.
                 let v = self.eval_stmt_expr(e).map_err(|m| at(*line, m))?;
                 if let Some(v) = v {
-                    self.vars.insert("ans".into(), v.clone());
+                    let name = if let Expr::Ident(n) = e { if self.vars.contains_key(n) { n.clone() } else { "ans".into() } } else { "ans".into() };
+                    if name == "ans" {
+                        self.vars.insert("ans".into(), v.clone());
+                    }
                     if *print {
-                        self.show("ans", &v);
+                        self.show(&name, &v);
                     }
                 }
                 Ok(Flow::Next)
@@ -151,16 +285,25 @@ impl Interp {
             }
             Stmt::For { var, e, body } => {
                 let v = self.eval(e, &[])?;
-                let m = match v {
-                    Value::Num(m) => m,
-                    Value::Str(s) => Matrix::row(s.chars().map(|c| c as u32 as f64).collect()),
+                let items: Vec<Value> = match v {
+                    Value::Num(m) => {
+                        (0..m.cols).map(|col| Value::Num(Matrix::new(m.rows, 1, (0..m.rows).map(|r| m.get(r, col)).collect()))).collect()
+                    }
+                    Value::Cplx(m) => {
+                        (0..m.cols).map(|col| CMatrix::new(m.rows, 1, (0..m.rows).map(|r| m.get(r, col)).collect()).into_value()).collect()
+                    }
+                    Value::Str(s) => s.chars().map(|ch| Value::Str(ch.to_string())).collect(),
+                    Value::Cell(cl) => (0..cl.cols)
+                        .map(|col| {
+                            Value::Cell(Box::new(Cell { rows: cl.rows, cols: 1, items: cl.items[col * cl.rows..(col + 1) * cl.rows].to_vec() }))
+                        })
+                        .collect(),
+                    other => vec![other],
                 };
-                for c in 0..m.cols {
-                    let col: Vec<f64> = (0..m.rows).map(|r| m.get(r, c)).collect();
-                    self.vars.insert(var.clone(), Value::Num(Matrix::new(m.rows, 1, col)));
-                    match self.block(body)? {
-                        Flow::Break => break,
-                        Flow::Next | Flow::Continue => {}
+                for item in items {
+                    self.vars.insert(var.clone(), item);
+                    if let Some(f) = self.loop_body(body)? {
+                        return Ok(f);
                     }
                 }
                 Ok(Flow::Next)
@@ -171,19 +314,52 @@ impl Interp {
                     if !truthy(&c) {
                         break;
                     }
-                    self.steps += 1;
-                    if self.steps > STEP_LIMIT {
-                        return Err("stopped: the loop ran too long (an endless loop?)".into());
-                    }
-                    match self.block(body)? {
-                        Flow::Break => break,
-                        Flow::Next | Flow::Continue => {}
+                    self.tick()?;
+                    if let Some(f) = self.loop_body(body)? {
+                        return Ok(f);
                     }
                 }
                 Ok(Flow::Next)
             }
+            Stmt::Switch { subject, cases, otherwise } => {
+                let v = self.eval(subject, &[])?;
+                for (case, body) in cases {
+                    let cv = self.eval(case, &[])?;
+                    let hit = match &cv {
+                        Value::Cell(cl) => cl.items.iter().any(|x| switch_match(&v, x)),
+                        x => switch_match(&v, x),
+                    };
+                    if hit {
+                        return self.block(body);
+                    }
+                }
+                self.block(otherwise)
+            }
+            Stmt::Try { body, var, handler } => {
+                let saved_out = self.out.len();
+                match self.block(body) {
+                    Ok(f) => Ok(f),
+                    Err(e) => {
+                        let _ = saved_out;
+                        // The message as raised, without our "line N: " prefix.
+                        let e = match e.strip_prefix("line ").and_then(|r| r.split_once(": ")) {
+                            Some((n, rest)) if n.chars().all(|ch| ch.is_ascii_digit()) => rest.to_string(),
+                            _ => e,
+                        };
+                        if let Some(v) = var {
+                            let mut fields = BTreeMap::new();
+                            fields.insert("message".to_string(), Value::Str(e.clone()));
+                            fields.insert("identifier".to_string(), Value::Str(String::new()));
+                            self.vars.insert(v.clone(), Value::Struct(Box::new(fields)));
+                        }
+                        self.vars.insert("lasterr".into(), Value::Str(e));
+                        self.block(handler)
+                    }
+                }
+            }
             Stmt::Break => Ok(Flow::Break),
             Stmt::Continue => Ok(Flow::Continue),
+            Stmt::Return => Ok(Flow::Return),
         }
     }
 
@@ -191,11 +367,11 @@ impl Interp {
         match e {
             Expr::Call(name, args) if !self.vars.contains_key(name) => {
                 let vals = self.eval_args(args)?;
-                let mut outs = builtins::call(self, name, &vals, 1)?;
+                let mut outs = self.call_function(name, vals, 0)?;
                 Ok(if outs.is_empty() { None } else { Some(outs.remove(0)) })
             }
-            Expr::Ident(name) if !self.vars.contains_key(name) && builtins::exists(name) => {
-                let mut outs = builtins::call(self, name, &[], 1)?;
+            Expr::Ident(name) if !self.vars.contains_key(name) && (self.functions.contains_key(name) || builtins::exists(name)) => {
+                let mut outs = self.call_function(name, Vec::new(), 0)?;
                 Ok(if outs.is_empty() { None } else { Some(outs.remove(0)) })
             }
             _ => self.eval(e, &[]).map(Some),
@@ -203,23 +379,63 @@ impl Interp {
     }
 
     pub(crate) fn show(&mut self, name: &str, v: &Value) {
-        match v {
-            Value::Num(m) if m.is_scalar() || m.is_empty() => self.out.push_str(&format!("{name} = {m}\n")),
-            Value::Num(m) => self.out.push_str(&format!("{name} ={m}\n\n")),
-            Value::Str(s) => self.out.push_str(&format!("{name} = {s}\n")),
+        let text = match v {
+            Value::Num(m) if m.is_scalar() || m.is_empty() => format!("{name} = {}\n", self.fmt_matrix(m)),
+            Value::Num(m) => format!("{name} ={}\n\n", self.fmt_matrix(m)),
+            Value::Cplx(m) if m.is_scalar() => format!("{name} = {m}\n"),
+            Value::Cplx(m) => format!("{name} ={m}\n\n"),
+            Value::Str(s) => format!("{name} = {s}\n"),
+            Value::Sys(s) => format!("{name} =\n{s}\n"),
+            Value::Struct(_) => format!("{name} =\n\n  struct with fields:\n\n{v}\n"),
+            Value::Cell(_) => format!("{name} =\n{v}\n"),
+            Value::Func(_) => format!("{name} =\n\n    {v}\n\n"),
+            Value::Sym(s) => format!("{name} =\n\n  {s}\n\n"),
+        };
+        self.out.push_str(&text);
+    }
+
+    fn fmt_matrix(&self, m: &Matrix) -> String {
+        if !self.long_format {
+            return format!("{m}");
         }
+        if m.is_scalar() {
+            return format!("{:.15}", m.data[0]).trim_end_matches('0').trim_end_matches('.').to_string();
+        }
+        let cells: Vec<String> = m.data.iter().map(|v| format!("{v:.15}")).collect();
+        let w = cells.iter().map(String::len).max().unwrap_or(1);
+        let mut s = String::new();
+        for r in 0..m.rows {
+            s.push('\n');
+            for col in 0..m.cols {
+                s.push_str(&format!("  {:>w$}", cells[col * m.rows + r]));
+            }
+        }
+        s
     }
 
     fn assign(&mut self, targets: &[LValue], e: &Expr, print: bool) -> R<()> {
         if targets.len() > 1 {
-            let (name, args) = match e {
-                Expr::Call(n, a) if !self.vars.contains_key(n) => (n, a),
+            let outs = match e {
+                Expr::Call(n, a) if !self.vars.contains_key(n) => {
+                    let vals = self.eval_args(a)?;
+                    self.call_function(n, vals, targets.len())?
+                }
+                Expr::Call(n, a) if matches!(self.vars.get(n), Some(Value::Func(_))) => {
+                    let f = self.vars.get(n).cloned().unwrap_or(Value::Num(Matrix::empty()));
+                    let vals = self.eval_args(a)?;
+                    self.call_value(&f, vals, targets.len())?
+                }
+                Expr::CellIndex(..) => {
+                    // [a, b] = c{:}
+                    match self.eval(e, &[])? {
+                        Value::Cell(cl) => cl.items,
+                        v => vec![v],
+                    }
+                }
                 _ => return Err("several outputs need a function call on the right".into()),
             };
-            let vals = self.eval_args(args)?;
-            let outs = builtins::call(self, name, &vals, targets.len())?;
-            if outs.len() < targets.len() {
-                return Err(format!("{name} gives {} output(s), not {}", outs.len(), targets.len()));
+            if outs.len() < targets.iter().filter(|t| t.name != "~").count().min(targets.len()) {
+                return Err(format!("the function gives {} output(s), not {}", outs.len(), targets.len()));
             }
             for (t, v) in targets.iter().zip(outs) {
                 if t.name != "~" {
@@ -232,43 +448,173 @@ impl Interp {
             return Ok(());
         }
         let t = &targets[0];
-        let v = self.eval(e, &[])?;
-        match &t.index {
-            None => {
-                if print {
-                    self.show(&t.name, &v);
+        // `x = f(...)` where f gives nothing: an error, as in the language.
+        let v = match e {
+            Expr::Call(n, a) if !self.vars.contains_key(n) => {
+                let vals = self.eval_args(a)?;
+                let mut outs = self.call_function(n, vals, 1)?;
+                if outs.is_empty() {
+                    return Err(format!("{n} gives no value to assign"));
                 }
-                self.vars.insert(t.name.clone(), v);
+                outs.remove(0)
             }
-            Some(idx) => {
-                let mut base = match self.vars.get(&t.name) {
-                    Some(Value::Num(m)) => m.clone(),
-                    Some(Value::Str(_)) => return Err(format!("can't index into the text '{}'", t.name)),
-                    None => Matrix::empty(),
-                };
-                let rhs = match v {
-                    Value::Num(m) => m,
-                    Value::Str(_) => return Err("can't put text into a matrix element".into()),
-                };
-                let dims = [base.rows, base.cols, base.len()];
-                let idx_vals = self.eval_index(idx, dims)?;
-                assign_index(&mut base, &idx_vals, &rhs)?;
-                let v = Value::Num(base);
-                if print {
-                    self.show(&t.name, &v);
-                }
-                self.vars.insert(t.name.clone(), v);
-            }
+            _ => self.eval(e, &[])?,
+        };
+        let new = if t.path.is_empty() {
+            v
+        } else {
+            let base = self.vars.get(&t.name).cloned();
+            self.assign_path(base, &t.path, v)?
+        };
+        if print {
+            self.show(&t.name, &new);
         }
+        self.vars.insert(t.name.clone(), new);
         Ok(())
     }
 
+    fn assign_path(&mut self, base: Option<Value>, path: &[Access], rhs: Value) -> R<Value> {
+        let Some((first, rest)) = path.split_first() else { return Ok(rhs) };
+        match first {
+            Access::Field(f) => {
+                let mut fields = match base {
+                    Some(Value::Struct(m)) => *m,
+                    None => BTreeMap::new(),
+                    Some(Value::Num(m)) if m.is_empty() => BTreeMap::new(),
+                    Some(other) => return Err(format!("can't set a field on a {}", other.type_name())),
+                };
+                let inner = fields.remove(f);
+                let v = self.assign_path(inner, rest, rhs)?;
+                fields.insert(f.clone(), v);
+                Ok(Value::Struct(Box::new(fields)))
+            }
+            Access::Brace(idx) => {
+                let mut cell = match base {
+                    Some(Value::Cell(cl)) => *cl,
+                    None => Cell { rows: 0, cols: 0, items: Vec::new() },
+                    Some(Value::Num(m)) if m.is_empty() => Cell { rows: 0, cols: 0, items: Vec::new() },
+                    Some(other) => return Err(format!("brace indexing needs a cell array, not a {}", other.type_name())),
+                };
+                let k = self.cell_position(&cell, idx)?;
+                if rest.is_empty() {
+                    cell_set(&mut cell, k, rhs);
+                } else {
+                    let inner = if k.0 * cell.cols + k.1 < cell.items.len() || (k.0 < cell.rows && k.1 < cell.cols) {
+                        Some(cell.items[k.1 * cell.rows + k.0].clone())
+                    } else {
+                        None
+                    };
+                    let v = self.assign_path(inner, rest, rhs)?;
+                    cell_set(&mut cell, k, v);
+                }
+                Ok(Value::Cell(Box::new(cell)))
+            }
+            Access::Paren(idx) => {
+                if !rest.is_empty() {
+                    // s(1).a = … on a single struct.
+                    return self.assign_path(base, rest, rhs);
+                }
+                match (base, rhs) {
+                    (Some(Value::Cell(cl)), Value::Cell(r)) => {
+                        let mut cl = *cl;
+                        let k = self.cell_position(&cl, idx)?;
+                        cell_set(&mut cl, k, r.items.into_iter().next().unwrap_or(Value::Num(Matrix::empty())));
+                        Ok(Value::Cell(Box::new(cl)))
+                    }
+                    (base, rhs) => {
+                        let is_str = matches!(base, Some(Value::Str(_))) && matches!(rhs, Value::Str(_));
+                        let base_c = match base {
+                            Some(Value::Num(m)) => CMatrix::from_real(&m),
+                            Some(Value::Cplx(m)) => m,
+                            Some(Value::Str(s)) => CMatrix::from_real(&Matrix::row(s.chars().map(|ch| ch as u32 as f64).collect())),
+                            None => CMatrix::new(0, 0, Vec::new()),
+                            Some(other) => return Err(format!("can't index into a {} with ()", other.type_name())),
+                        };
+                        let rhs_c = match rhs {
+                            Value::Num(m) => CMatrix::from_real(&m),
+                            Value::Cplx(m) => m,
+                            Value::Str(s) => CMatrix::from_real(&Matrix::row(s.chars().map(|ch| ch as u32 as f64).collect())),
+                            other => return Err(format!("can't put a {} inside a matrix", other.type_name())),
+                        };
+                        let dims = [base_c.rows, base_c.cols, base_c.len()];
+                        let idx_vals = self.eval_index(idx, dims)?;
+                        let mut re = base_c.re();
+                        let mut im = base_c.im();
+                        assign_index(&mut re, &idx_vals, &rhs_c.re())?;
+                        if rhs_c.is_empty() {
+                            assign_index(&mut im, &idx_vals, &rhs_c.im())?;
+                        } else {
+                            let idx_vals = self.eval_index(idx, dims)?;
+                            assign_index(&mut im, &idx_vals, &rhs_c.im())?;
+                        }
+                        let out = CMatrix::from_parts(&re, &im).into_value();
+                        if is_str && let Value::Num(m) = &out {
+                            return Ok(Value::str_from_chars(m));
+                        }
+                        Ok(out)
+                    }
+                }
+            }
+        }
+    }
+
+    /// (row, col) of a cell index, growing beyond the end as assignment allows.
+    fn cell_position(&mut self, cell: &Cell, idx: &[Expr]) -> R<(usize, usize)> {
+        let dims = [cell.rows, cell.cols, cell.items.len()];
+        let vals = self.eval_index(idx, dims)?;
+        let one = |i: &Index| -> R<usize> {
+            match i {
+                Index::List(l, _) if l.len() == 1 => Ok(l[0]),
+                _ => Err("a cell position must be one index".into()),
+            }
+        };
+        match vals.len() {
+            1 => {
+                let k = one(&vals[0])?;
+                if cell.rows <= 1 {
+                    Ok((0, k))
+                } else if cell.cols == 1 {
+                    Ok((k, 0))
+                } else {
+                    Ok((k % cell.rows, k / cell.rows))
+                }
+            }
+            2 => Ok((one(&vals[0])?, one(&vals[1])?)),
+            _ => Err("cells take one or two indices".into()),
+        }
+    }
+
     fn eval_args(&mut self, args: &[Expr]) -> R<Vec<Value>> {
-        args.iter().map(|a| self.eval(a, &[])).collect()
+        let mut out = Vec::with_capacity(args.len());
+        for a in args {
+            // `c{:}` inside a call spreads into several arguments.
+            if let Expr::CellIndex(..) = a {
+                match self.eval_cells(a)? {
+                    Some(items) => out.extend(items),
+                    None => out.push(self.eval(a, &[])?),
+                }
+            } else {
+                out.push(self.eval(a, &[])?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The items `c{…}` selects, when there may be several.
+    fn eval_cells(&mut self, e: &Expr) -> R<Option<Vec<Value>>> {
+        if let Expr::CellIndex(base, args) = e {
+            let b = self.eval(base, &[])?;
+            if let Value::Cell(cl) = b {
+                let idx = self.eval_index(args, [cl.rows, cl.cols, cl.items.len()])?;
+                let picks = cell_picks(&cl, &idx)?;
+                return Ok(Some(picks.into_iter().map(|k| cl.items[k].clone()).collect()));
+            }
+        }
+        Ok(None)
     }
 
     /// Index arguments; `end` is the size along that dimension (`dims`: rows, cols, numel).
-    fn eval_index(&mut self, args: &[Expr], dims: [usize; 3]) -> R<Vec<Index>> {
+    pub(crate) fn eval_index(&mut self, args: &[Expr], dims: [usize; 3]) -> R<Vec<Index>> {
         let n = args.len();
         let mut out = Vec::with_capacity(n);
         for (k, a) in args.iter().enumerate() {
@@ -276,24 +622,108 @@ impl Interp {
                 dims[2]
             } else if k == 0 {
                 dims[0]
-            } else {
+            } else if k == 1 {
                 dims[1]
+            } else {
+                1
             };
             match a {
                 Expr::All => out.push(Index::All),
                 _ => match self.eval(a, &[end as f64])? {
                     Value::Num(m) => out.push(Index::from_matrix(&m)?),
-                    Value::Str(_) => return Err("an index must be a number".into()),
+                    Value::Str(s) if s == ":" => out.push(Index::All),
+                    other => return Err(format!("an index must be a number, not a {}", other.type_name())),
                 },
             }
         }
         Ok(out)
     }
 
+    /// Calls a function by name: one written in a script, else a built-in.
+    pub fn call_function(&mut self, name: &str, args: Vec<Value>, nout: usize) -> R<Vec<Value>> {
+        if let Some(f) = self.functions.get(name).cloned() {
+            return self.call_user(&f, args, nout);
+        }
+        builtins::call(self, name, &args, nout)
+    }
+
+    /// Calls a function value (a handle) or, for a name given as text, that function.
+    pub fn call_value(&mut self, f: &Value, args: Vec<Value>, nout: usize) -> R<Vec<Value>> {
+        match f {
+            Value::Func(fun) => match fun.as_ref() {
+                Func::Named(n) => self.call_function(n, args, nout),
+                Func::Anon { params, body, captured, .. } => {
+                    if args.len() > params.len() {
+                        return Err(format!("too many arguments: this function takes {}", params.len()));
+                    }
+                    self.depth += 1;
+                    if self.depth > 256 {
+                        self.depth -= 1;
+                        return Err("max recursion depth reached".into());
+                    }
+                    let mut scope = captured.clone();
+                    for (p, a) in params.iter().zip(args) {
+                        scope.insert(p.clone(), a);
+                    }
+                    let saved = std::mem::replace(&mut self.vars, scope);
+                    let r = self.eval(body, &[]);
+                    self.vars = saved;
+                    self.depth -= 1;
+                    Ok(vec![r?])
+                }
+            },
+            Value::Str(n) => self.call_function(n, args, nout),
+            other => Err(format!("a {} can't be called like a function", other.type_name())),
+        }
+    }
+
+    fn call_user(&mut self, f: &FuncDef, args: Vec<Value>, nout: usize) -> R<Vec<Value>> {
+        if args.len() > f.params.len() && !f.params.last().is_some_and(|p| p == "varargin") {
+            return Err(format!("{}: called with {} arguments, takes {}", f.name, args.len(), f.params.len()));
+        }
+        self.depth += 1;
+        if self.depth > 256 {
+            self.depth -= 1;
+            return Err(format!("{}: max recursion depth reached", f.name));
+        }
+        let mut scope = BTreeMap::new();
+        let nargin = args.len();
+        let mut args = args.into_iter();
+        for p in &f.params {
+            if p == "varargin" {
+                let rest: Vec<Value> = args.by_ref().collect();
+                let n = rest.len();
+                scope.insert(p.clone(), Value::Cell(Box::new(Cell { rows: 1, cols: n, items: rest })));
+            } else if let Some(a) = args.next() {
+                scope.insert(p.clone(), a);
+            }
+        }
+        scope.insert("nargin".into(), Value::scalar(nargin as f64));
+        scope.insert("nargout".into(), Value::scalar(nout as f64));
+        let saved = std::mem::replace(&mut self.vars, scope);
+        let r = self.block(&f.body);
+        let local = std::mem::replace(&mut self.vars, saved);
+        self.depth -= 1;
+        r.map_err(|e| format!("in {}: {e}", f.name))?;
+        let mut outs = Vec::new();
+        for (k, o) in f.outs.iter().enumerate() {
+            if k >= nout.max(1) {
+                break;
+            }
+            match local.get(o) {
+                Some(v) => outs.push(v.clone()),
+                None if k == 0 && nout == 0 => break,
+                None => return Err(format!("{}: the output '{o}' was never set", f.name)),
+            }
+        }
+        Ok(outs)
+    }
+
     /// `end_stack`: the value of `end` inside the innermost index being evaluated.
     pub(crate) fn eval(&mut self, e: &Expr, end_stack: &[f64]) -> R<Value> {
         Ok(match e {
             Expr::Num(v) => Value::scalar(*v),
+            Expr::Imag(v) => Value::Cplx(CMatrix::scalar(c(0.0, *v))),
             Expr::Str(s) => Value::Str(s.clone()),
             Expr::End => match end_stack.last() {
                 Some(v) => Value::scalar(*v),
@@ -302,26 +732,51 @@ impl Interp {
             Expr::All => return Err("':' outside an index".into()),
             Expr::Ident(name) => match self.vars.get(name) {
                 Some(v) => v.clone(),
-                None if builtins::exists(name) => {
-                    let mut outs = builtins::call(self, name, &[], 1)?;
+                None if self.functions.contains_key(name) || builtins::exists(name) => {
+                    let mut outs = self.call_function(name, Vec::new(), 1)?;
                     if outs.is_empty() {
                         return Err(format!("{name} gives no value"));
                     }
                     outs.remove(0)
                 }
-                None => return Err(format!("'{name}' is not defined")),
+                None => return Err(format!("'{name}' undefined")),
             },
-            Expr::Unary(op, a) => {
-                let a = num(self.eval(a, end_stack)?)?;
-                match *op {
-                    "-" => Value::Num(a.map(|v| -v)),
-                    "+" => Value::Num(a),
-                    _ => Value::Num(Matrix::logical(a.rows, a.cols, a.data.iter().map(|&v| b(v == 0.0)).collect())),
+            Expr::FuncRef(name) => Value::Func(Rc::new(Func::Named(name.clone()))),
+            Expr::Anon(params, body, text) => {
+                let mut names = Vec::new();
+                idents(body, &mut names);
+                let mut captured = BTreeMap::new();
+                for n in names {
+                    if !params.contains(&n)
+                        && let Some(v) = self.vars.get(&n)
+                    {
+                        captured.insert(n, v.clone());
+                    }
                 }
+                Value::Func(Rc::new(Func::Anon { params: params.clone(), body: body.clone(), captured, text: text.clone() }))
             }
-            Expr::Transpose(a) => match self.eval(a, end_stack)? {
+            Expr::Unary(op, a) => {
+                let v = self.eval(a, end_stack)?;
+                unary(op, v)?
+            }
+            Expr::Transpose(a, conj) => match self.eval(a, end_stack)? {
                 Value::Num(m) => Value::Num(m.transpose()),
-                s @ Value::Str(_) => s,
+                Value::Cplx(m) => Value::Cplx(m.transpose(*conj)),
+                Value::Cell(cl) => {
+                    let mut items = Vec::with_capacity(cl.items.len());
+                    for r in 0..cl.rows {
+                        for col in 0..cl.cols {
+                            items.push(cl.items[col * cl.rows + r].clone());
+                        }
+                    }
+                    Value::Cell(Box::new(Cell { rows: cl.cols, cols: cl.rows, items }))
+                }
+                Value::Str(s) => {
+                    let m = Matrix::row(s.chars().map(|ch| ch as u32 as f64).collect());
+                    Value::Num(m.transpose())
+                }
+                Value::Sym(s) => Value::Sym(s),
+                other => return Err(format!("can't transpose a {}", other.type_name())),
             },
             Expr::Binary(op, l, r) => {
                 // Short-circuit operators.
@@ -335,13 +790,7 @@ impl Interp {
                 }
                 let lv = self.eval(l, end_stack)?;
                 let rv = self.eval(r, end_stack)?;
-                if let (Value::Str(a), Value::Str(bb)) = (&lv, &rv)
-                    && (*op == "==" || *op == "~=")
-                {
-                    let eq = a == bb;
-                    return Ok(Value::Num(Matrix::logical(1, 1, vec![b(if *op == "==" { eq } else { !eq })])));
-                }
-                Value::Num(binary(op, &num(lv)?, &num(rv)?)?)
+                binary_values(op, lv, rv)?
             }
             Expr::Range(a, step, z) => {
                 let a = scalar(&self.eval(a, end_stack)?, "range start")?;
@@ -353,46 +802,86 @@ impl Interp {
                 Value::Num(range(a, s, z)?)
             }
             Expr::Matrix(rows) => {
-                let mut built: Vec<Matrix> = Vec::new();
+                let mut vals: Vec<Vec<Value>> = Vec::new();
                 for row in rows {
-                    let mut parts = Vec::new();
+                    let mut items = Vec::new();
                     for item in row {
-                        parts.push(match self.eval(item, end_stack)? {
-                            Value::Num(m) => m,
-                            Value::Str(s) => {
-                                if rows.len() == 1 && row.len() == 1 {
-                                    return Ok(Value::Str(s));
-                                }
-                                // Concatenating text: join as text when every part is text.
-                                if row.iter().all(|e| matches!(e, Expr::Str(_))) {
-                                    let joined: String =
-                                        row.iter().filter_map(|e| if let Expr::Str(s) = e { Some(s.as_str()) } else { None }).collect();
-                                    return Ok(Value::Str(joined));
-                                }
-                                Matrix::row(s.chars().map(|c| c as u32 as f64).collect())
-                            }
-                        });
+                        match self.eval_cells(item)? {
+                            Some(spread) if matches!(item, Expr::CellIndex(..)) => items.extend(spread),
+                            _ => items.push(self.eval(item, end_stack)?),
+                        }
                     }
-                    built.push(hcat(&parts)?);
+                    vals.push(items);
                 }
-                Value::Num(vcat(&built)?)
+                concat(vals)?
+            }
+            Expr::CellLit(rows) => {
+                let mut grid: Vec<Vec<Value>> = Vec::new();
+                for row in rows {
+                    let mut items = Vec::new();
+                    for item in row {
+                        items.push(self.eval(item, end_stack)?);
+                    }
+                    grid.push(items);
+                }
+                let nr = grid.len();
+                let nc = grid.first().map_or(0, Vec::len);
+                if grid.iter().any(|r| r.len() != nc) {
+                    return Err("every row of a cell array needs the same number of items".into());
+                }
+                let mut items = Vec::with_capacity(nr * nc);
+                for col in 0..nc {
+                    for r in &grid {
+                        items.push(r[col].clone());
+                    }
+                }
+                Value::Cell(Box::new(Cell { rows: nr, cols: nc, items }))
+            }
+            Expr::Field(base, f) => {
+                let b = self.eval(base, end_stack)?;
+                field(&b, f)?
+            }
+            Expr::CellIndex(base, args) => {
+                let b = self.eval(base, end_stack)?;
+                match b {
+                    Value::Cell(cl) => {
+                        let idx = self.eval_index(args, [cl.rows, cl.cols, cl.items.len()])?;
+                        let picks = cell_picks(&cl, &idx)?;
+                        match picks.as_slice() {
+                            [k] => cl.items[*k].clone(),
+                            [] => return Err("the index selects no cell".into()),
+                            _ => return Err("this selects several cells: use c(…) for a sub-array, or [c{…}]".into()),
+                        }
+                    }
+                    other => return Err(format!("brace indexing needs a cell array, not a {}", other.type_name())),
+                }
+            }
+            Expr::Index(base, args) => {
+                let b = self.eval(base, end_stack)?;
+                if let Value::Func(_) = b {
+                    let vals = self.eval_args(args)?;
+                    let mut outs = self.call_value(&b, vals, 1)?;
+                    if outs.is_empty() {
+                        return Err("the function gives no value".into());
+                    }
+                    return Ok(outs.remove(0));
+                }
+                self.index_value(&b, args)?
             }
             Expr::Call(name, args) => {
-                if let Some(var) = self.vars.get(name) {
-                    let base = match var {
-                        Value::Num(m) => m.clone(),
-                        Value::Str(s) => Matrix::row(s.chars().map(|c| c as u32 as f64).collect()),
-                    };
-                    let is_str = matches!(var, Value::Str(_));
-                    let idx = self.eval_index(args, [base.rows, base.cols, base.len()])?;
-                    let m = index(&base, &idx)?;
-                    if is_str {
-                        return Ok(Value::Str(m.data.iter().map(|&c| char::from_u32(c as u32).unwrap_or('?')).collect()));
+                if let Some(var) = self.vars.get(name).cloned() {
+                    if let Value::Func(_) = var {
+                        let vals = self.eval_args(args)?;
+                        let mut outs = self.call_value(&var, vals, 1)?;
+                        if outs.is_empty() {
+                            return Err(format!("{name} gives no value"));
+                        }
+                        return Ok(outs.remove(0));
                     }
-                    Value::Num(m)
+                    self.index_value(&var, args)?
                 } else {
                     let vals = self.eval_args(args)?;
-                    let mut outs = builtins::call(self, name, &vals, 1)?;
+                    let mut outs = self.call_function(name, vals, 1)?;
                     if outs.is_empty() {
                         return Err(format!("{name} gives no value to use here"));
                     }
@@ -401,6 +890,286 @@ impl Interp {
             }
         })
     }
+
+    /// `v(args)` for a value that is not a function.
+    fn index_value(&mut self, v: &Value, args: &[Expr]) -> R<Value> {
+        let (rows, cols) = v.dims();
+        match v {
+            Value::Num(m) => {
+                let idx = self.eval_index(args, [rows, cols, m.len()])?;
+                Ok(Value::Num(index(m, &idx)?))
+            }
+            Value::Cplx(m) => {
+                let idx = self.eval_index(args, [rows, cols, m.len()])?;
+                let re = index(&m.re(), &idx)?;
+                let idx = self.eval_index(args, [rows, cols, m.len()])?;
+                let im = index(&m.im(), &idx)?;
+                Ok(CMatrix::from_parts(&re, &im).into_value())
+            }
+            Value::Str(s) => {
+                let m = Matrix::row(s.chars().map(|ch| ch as u32 as f64).collect());
+                let idx = self.eval_index(args, [rows, cols, m.len()])?;
+                Ok(Value::str_from_chars(&index(&m, &idx)?))
+            }
+            Value::Cell(cl) => {
+                let idx = self.eval_index(args, [cl.rows, cl.cols, cl.items.len()])?;
+                let picks = cell_picks(cl, &idx)?;
+                let n = picks.len();
+                let items = picks.into_iter().map(|k| cl.items[k].clone()).collect();
+                Ok(Value::Cell(Box::new(Cell { rows: if cl.rows == 1 { 1 } else { n }, cols: if cl.rows == 1 { n } else { 1 }, items })))
+            }
+            Value::Sys(s) => {
+                let idx = self.eval_index(args, [rows, cols, rows * cols])?;
+                let one = |i: &Index| match i {
+                    Index::List(l, _) if l.len() == 1 => Ok(l[0]),
+                    Index::All => Ok(0),
+                    _ => Err("G(i, j) takes one output and one input".to_string()),
+                };
+                let (o, i) = match idx.len() {
+                    2 => (one(&idx[0])?, one(&idx[1])?),
+                    1 => (one(&idx[0])?, 0),
+                    _ => return Err("G(i, j) takes one output and one input".into()),
+                };
+                Ok(Value::Sys(Box::new(s.channel(o, i)?)))
+            }
+            Value::Struct(_) => Ok(v.clone()),
+            Value::Sym(s) => {
+                // f(2) on a symbolic function of one variable: substitute.
+                let vals = self.eval_args(args)?;
+                crate::sym::call_sym(s, &vals)
+            }
+            Value::Func(_) => Err("internal: function in index_value".into()),
+        }
+    }
+}
+
+fn switch_match(v: &Value, case: &Value) -> bool {
+    match (v, case) {
+        (Value::Str(a), Value::Str(b)) => a == b,
+        (Value::Num(a), Value::Num(b)) => a.len() == 1 && b.len() == 1 && a.data[0] == b.data[0],
+        _ => false,
+    }
+}
+
+fn cell_set(cell: &mut Cell, (r, col): (usize, usize), v: Value) {
+    if r >= cell.rows || col >= cell.cols {
+        let nr = cell.rows.max(r + 1);
+        let nc = cell.cols.max(col + 1);
+        let mut items = vec![Value::Num(Matrix::empty()); nr * nc];
+        for cc in 0..cell.cols {
+            for rr in 0..cell.rows {
+                items[cc * nr + rr] = cell.items[cc * cell.rows + rr].clone();
+            }
+        }
+        *cell = Cell { rows: nr, cols: nc, items };
+    }
+    let rows = cell.rows;
+    cell.items[col * rows + r] = v;
+}
+
+fn cell_picks(cl: &Cell, idx: &[Index]) -> R<Vec<usize>> {
+    match idx.len() {
+        1 => {
+            let l = idx[0].resolve(cl.items.len());
+            if l.iter().any(|k| *k >= cl.items.len()) {
+                return Err(format!("index exceeds the {} cells", cl.items.len()));
+            }
+            Ok(l)
+        }
+        2 => {
+            let rs = idx[0].resolve(cl.rows);
+            let cs = idx[1].resolve(cl.cols);
+            let mut out = Vec::new();
+            for &col in &cs {
+                for &r in &rs {
+                    if r >= cl.rows || col >= cl.cols {
+                        return Err("cell index out of bounds".into());
+                    }
+                    out.push(col * cl.rows + r);
+                }
+            }
+            Ok(out)
+        }
+        _ => Err("cells take one or two indices".into()),
+    }
+}
+
+fn field(v: &Value, f: &str) -> R<Value> {
+    match v {
+        Value::Struct(m) => m.get(f).cloned().ok_or_else(|| format!("the struct has no field '{f}'")),
+        Value::Sys(s) => crate::mlang::builtins_ctrl::sys_field(s, f),
+        other => Err(format!("a {} has no fields", other.type_name())),
+    }
+}
+
+fn unary(op: &str, v: Value) -> R<Value> {
+    Ok(match v {
+        Value::Sys(s) if op == "-" => Value::Sys(Box::new(s.neg()?)),
+        Value::Sys(s) if op == "+" => Value::Sys(s),
+        Value::Sym(s) => crate::sym::unary(op, &s)?,
+        Value::Cplx(m) => match op {
+            "-" => Value::Cplx(m.map(|x| -x)),
+            "+" => Value::Cplx(m),
+            _ => Value::Num(Matrix::logical(m.rows, m.cols, m.data.iter().map(|x| b(x.is_zero())).collect())),
+        },
+        other => {
+            let a = num(other)?;
+            match op {
+                "-" => Value::Num(a.map(|v| -v)),
+                "+" => Value::Num(a),
+                _ => Value::Num(Matrix::logical(a.rows, a.cols, a.data.iter().map(|&v| b(v == 0.0)).collect())),
+            }
+        }
+    })
+}
+
+/// A binary operator on any two values: systems, symbolic expressions, complex or real numbers.
+pub fn binary_values(op: &str, lv: Value, rv: Value) -> R<Value> {
+    if matches!(lv, Value::Sym(_)) || matches!(rv, Value::Sym(_)) {
+        return crate::sym::binary(op, &lv, &rv);
+    }
+    if matches!(lv, Value::Sys(_)) || matches!(rv, Value::Sys(_)) {
+        return crate::mlang::builtins_ctrl::sys_binary(op, lv, rv);
+    }
+    if let (Value::Str(a), Value::Str(bb)) = (&lv, &rv)
+        && (op == "==" || op == "~=")
+        && a.chars().count() != bb.chars().count()
+    {
+        return Ok(Value::Num(Matrix::logical(1, 1, vec![b(op == "~=")])));
+    }
+    if matches!(lv, Value::Cplx(_)) || matches!(rv, Value::Cplx(_)) {
+        return cbinary(op, &cnum(lv)?, &cnum(rv)?);
+    }
+    let a = num(lv)?;
+    let bm = num(rv)?;
+    // Powers that leave the reals: (-8)^(1/3), [-1 4].^0.5.
+    if (op == ".^" || (op == "^" && a.is_scalar() && bm.is_scalar())) && a.data.iter().any(|v| *v < 0.0) && bm.data.iter().any(|v| v.fract() != 0.0) {
+        return cbinary(op, &CMatrix::from_real(&a), &CMatrix::from_real(&bm));
+    }
+    Ok(Value::Num(binary(op, &a, &bm)?))
+}
+
+fn cbinary(op: &str, a: &CMatrix, bm: &CMatrix) -> R<Value> {
+    let cmp = |f: fn(C, C) -> bool| -> R<Value> {
+        let m = complex::broadcast(a, bm, |x, y| C::real(b(f(x, y))), op)?;
+        let mut r = m.re();
+        r.logical = true;
+        Ok(Value::Num(r))
+    };
+    let out = match op {
+        "+" => complex::broadcast(a, bm, |x, y| x + y, op)?,
+        "-" => complex::broadcast(a, bm, |x, y| x - y, op)?,
+        ".*" => complex::broadcast(a, bm, |x, y| x * y, op)?,
+        "./" => complex::broadcast(a, bm, |x, y| x / y, op)?,
+        ".\\" => complex::broadcast(a, bm, |x, y| y / x, op)?,
+        ".^" => complex::broadcast(a, bm, |x, y| x.powc(y), op)?,
+        "*" => complex::matmul(a, bm)?,
+        "/" => {
+            if bm.is_scalar() {
+                complex::broadcast(a, bm, |x, y| x / y, op)?
+            } else {
+                complex::matmul(a, &complex::inverse(bm)?)?
+            }
+        }
+        "\\" => {
+            if a.is_scalar() {
+                complex::broadcast(a, bm, |x, y| y / x, op)?
+            } else {
+                complex::solve(a, bm)?
+            }
+        }
+        "^" => {
+            if a.is_scalar() && bm.is_scalar() {
+                CMatrix::scalar(a.data[0].powc(bm.data[0]))
+            } else if bm.is_scalar() && a.rows == a.cols && bm.data[0].im == 0.0 && bm.data[0].re.fract() == 0.0 {
+                let p = bm.data[0].re as i64;
+                let mut base = if p < 0 { complex::inverse(a)? } else { a.clone() };
+                let mut acc = CMatrix::new(a.rows, a.cols, vec![C::default(); a.len()]);
+                for k in 0..a.rows {
+                    acc.set(k, k, c(1.0, 0.0));
+                }
+                let mut n = p.unsigned_abs();
+                while n > 0 {
+                    if n & 1 == 1 {
+                        acc = complex::matmul(&acc, &base)?;
+                    }
+                    base = complex::matmul(&base, &base)?;
+                    n >>= 1;
+                }
+                acc
+            } else {
+                return Err("operator ^ needs a square matrix and a whole-number power (use .^ for each element)".into());
+            }
+        }
+        "==" => return cmp(|x, y| x == y),
+        "~=" => return cmp(|x, y| x != y),
+        "<" => return cmp(|x, y| x.re < y.re),
+        "<=" => return cmp(|x, y| x.re <= y.re),
+        ">" => return cmp(|x, y| x.re > y.re),
+        ">=" => return cmp(|x, y| x.re >= y.re),
+        "&" => return cmp(|x, y| !x.is_zero() && !y.is_zero()),
+        "|" => return cmp(|x, y| !x.is_zero() || !y.is_zero()),
+        _ => return Err(format!("operator {op} is not supported for complex numbers")),
+    };
+    Ok(out.into_value())
+}
+
+/// `[a b; c d]` of any values: numbers (real or complex), text, systems (as a MIMO system),
+/// symbolic expressions (as a symbolic matrix is not supported: only one).
+pub(crate) fn concat(rows: Vec<Vec<Value>>) -> R<Value> {
+    let all: Vec<&Value> = rows.iter().flatten().collect();
+    if all.is_empty() {
+        return Ok(Value::Num(Matrix::empty()));
+    }
+    if all.len() == 1 && !matches!(all[0], Value::Str(_)) {
+        return Ok(all[0].clone());
+    }
+    if all.iter().all(|v| matches!(v, Value::Str(_))) && rows.len() == 1 {
+        return Ok(Value::Str(all.iter().map(|v| v.to_string()).collect()));
+    }
+    if all.iter().any(|v| matches!(v, Value::Cell(_))) {
+        let mut items = Vec::new();
+        let mut cols = 0;
+        for v in &rows[0] {
+            match v {
+                Value::Cell(cl) => {
+                    items.extend(cl.items.iter().cloned());
+                    cols += cl.cols;
+                }
+                other => {
+                    items.push((*other).clone());
+                    cols += 1;
+                }
+            }
+        }
+        return Ok(Value::Cell(Box::new(Cell { rows: 1, cols, items })));
+    }
+    if all.iter().any(|v| matches!(v, Value::Sys(_) | Value::Sym(_) | Value::Struct(_) | Value::Func(_))) {
+        if all.iter().any(|v| matches!(v, Value::Sym(_))) {
+            return crate::sym::concat(&rows);
+        }
+        return crate::mlang::builtins_ctrl::sys_concat(&rows);
+    }
+    let complex = all.iter().any(|v| matches!(v, Value::Cplx(_)));
+    let mut built_re: Vec<Matrix> = Vec::new();
+    let mut built_im: Vec<Matrix> = Vec::new();
+    for row in rows {
+        let mut re = Vec::new();
+        let mut im = Vec::new();
+        for v in row {
+            let cm = cnum(v)?;
+            re.push(cm.re());
+            im.push(cm.im());
+        }
+        built_re.push(hcat(&re)?);
+        built_im.push(hcat(&im)?);
+    }
+    let re = vcat(&built_re)?;
+    if !complex {
+        return Ok(Value::Num(re));
+    }
+    let im = vcat(&built_im)?;
+    Ok(CMatrix::from_parts(&re, &im).into_value())
 }
 
 fn at(line: usize, m: String) -> String {
@@ -414,7 +1183,10 @@ pub(crate) fn b(v: bool) -> f64 {
 pub(crate) fn truthy(v: &Value) -> bool {
     match v {
         Value::Num(m) => !m.is_empty() && m.data.iter().all(|&x| x != 0.0 && !x.is_nan()),
+        Value::Cplx(m) => !m.is_empty() && m.data.iter().all(|x| !x.is_zero()),
         Value::Str(s) => !s.is_empty(),
+        Value::Cell(c) => !c.items.is_empty(),
+        Value::Sym(_) | Value::Sys(_) | Value::Struct(_) | Value::Func(_) => true,
     }
 }
 
@@ -422,12 +1194,27 @@ pub(crate) fn num(v: Value) -> R<Matrix> {
     match v {
         Value::Num(m) => Ok(m),
         Value::Str(s) => Ok(Matrix::row(s.chars().map(|c| c as u32 as f64).collect())),
+        Value::Cplx(_) => Err("this function doesn't take complex numbers (use real(), imag() or abs() first)".into()),
+        Value::Sym(s) => s
+            .to_number()
+            .map(Matrix::scalar)
+            .ok_or_else(|| "a symbolic expression with variables can't be used as a number here (use subs or double)".to_string()),
+        other => Err(format!("expected numbers, got a {}", other.type_name())),
+    }
+}
+
+/// Any numeric value as a complex matrix.
+pub(crate) fn cnum(v: Value) -> R<CMatrix> {
+    match v {
+        Value::Cplx(m) => Ok(m),
+        other => Ok(CMatrix::from_real(&num(other)?)),
     }
 }
 
 pub(crate) fn scalar(v: &Value, what: &str) -> R<f64> {
     match v {
         Value::Num(m) if !m.is_empty() => Ok(m.data[0]),
+        Value::Sym(s) => s.to_number().ok_or_else(|| format!("the {what} must be a number")),
         _ => Err(format!("the {what} must be a number")),
     }
 }
@@ -535,7 +1322,7 @@ pub(crate) fn matmul(a: &Matrix, bm: &Matrix) -> R<Matrix> {
     Ok(out)
 }
 
-fn binary(op: &str, a: &Matrix, bm: &Matrix) -> R<Matrix> {
+pub(crate) fn binary(op: &str, a: &Matrix, bm: &Matrix) -> R<Matrix> {
     let cmp = |f: fn(f64, f64) -> bool| -> R<Matrix> {
         let mut m = broadcast(a, bm, |x, y| b(f(x, y)), op)?;
         m.logical = true;
@@ -548,13 +1335,20 @@ fn binary(op: &str, a: &Matrix, bm: &Matrix) -> R<Matrix> {
         "./" => broadcast(a, bm, |x, y| x / y, op),
         ".^" => broadcast(a, bm, f64::powf, op),
         "*" => matmul(a, bm),
+        "\\" => {
+            if a.is_scalar() {
+                broadcast(a, bm, |x, y| y / x, op)
+            } else {
+                super::linalg::solve_ls(a, bm)
+            }
+        }
+        ".\\" => broadcast(a, bm, |x, y| y / x, op),
         "/" => {
             if bm.is_scalar() {
                 broadcast(a, bm, |x, y| x / y, op)
             } else {
-                // A / B = A * inv(B)
-                let inv = super::linalg::inverse(bm)?;
-                matmul(a, &inv)
+                // A / B = (B' \ A')'
+                Ok(super::linalg::solve_ls(&bm.transpose(), &a.transpose())?.transpose())
             }
         }
         "^" => {
@@ -594,13 +1388,13 @@ fn binary(op: &str, a: &Matrix, bm: &Matrix) -> R<Matrix> {
 
 /// One index argument: every element, a list of 1-based positions, or a mask.
 #[derive(Debug)]
-pub(crate) enum Index {
+pub enum Index {
     All,
     List(Vec<usize>, (usize, usize)),
 }
 
 impl Index {
-    fn from_matrix(m: &Matrix) -> R<Index> {
+    pub(crate) fn from_matrix(m: &Matrix) -> R<Index> {
         if m.logical {
             let list: Vec<usize> = m.data.iter().enumerate().filter(|(_, v)| **v != 0.0).map(|(k, _)| k).collect();
             let n = list.len();
@@ -616,7 +1410,7 @@ impl Index {
         }
         Ok(Index::List(list, (m.rows, m.cols)))
     }
-    fn resolve(&self, size: usize) -> Vec<usize> {
+    pub(crate) fn resolve(&self, size: usize) -> Vec<usize> {
         match self {
             Index::All => (0..size).collect(),
             Index::List(l, _) => l.clone(),
@@ -624,7 +1418,7 @@ impl Index {
     }
 }
 
-fn index(m: &Matrix, idx: &[Index]) -> R<Matrix> {
+pub(crate) fn index(m: &Matrix, idx: &[Index]) -> R<Matrix> {
     match idx.len() {
         0 => Ok(m.clone()),
         1 => {
@@ -667,7 +1461,7 @@ fn index(m: &Matrix, idx: &[Index]) -> R<Matrix> {
     }
 }
 
-fn assign_index(m: &mut Matrix, idx: &[Index], rhs: &Matrix) -> R<()> {
+pub(crate) fn assign_index(m: &mut Matrix, idx: &[Index], rhs: &Matrix) -> R<()> {
     // Deleting: A(i) = [] or A(:, j) = []
     if rhs.is_empty() {
         return delete(m, idx);

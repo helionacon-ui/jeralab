@@ -83,9 +83,9 @@ fn endless_loops_stop() {
 fn plot_makes_a_figure_and_hold_adds_to_it() {
     let it = run("x = 0:0.1:1; plot(x, x.^2); hold on; plot(x, x, 'r--'); title('t')");
     assert_eq!(it.figures.len(), 1);
-    assert_eq!(it.figures[0].series.len(), 2);
+    assert_eq!(it.figures[0].axes[0].1.series.len(), 2);
     let it = run("plot([1 2 3]); plot([3 2 1])");
-    assert_eq!(it.figures[0].series.len(), 1);
+    assert_eq!(it.figures[0].axes[0].1.series.len(), 1);
 }
 
 #[test]
@@ -194,4 +194,185 @@ fn hostile_scripts_fail_without_panicking() {
         let mut it = Interp::new();
         let _ = it.run(src);
     }
+}
+
+// ----- the control toolbox, complex numbers and the rest of the language -----
+
+fn text(src: &str) -> String {
+    let mut it = Interp::new();
+    if let Err(e) = it.run(src) {
+        panic!("script failed: {e}\n{src}");
+    }
+    it.take_output()
+}
+
+fn val(it: &Interp, name: &str) -> f64 {
+    num(it, name)[0]
+}
+
+#[test]
+fn complex_numbers_round_trip_and_leave_the_reals_only_when_needed() {
+    let it = run("z = (3 + 4i) * (1 - 2j); a = abs(3+4i); r = sqrt(-4); back = real(r)^2 + imag(r)^2; p = (1i)^2;");
+    assert!(close(val(&it, "a"), 5.0));
+    assert!(close(val(&it, "back"), 4.0));
+    assert!(matches!(it.vars.get("p"), Some(Value::Num(_))), "i² is real again");
+    assert!(matches!(it.vars.get("z"), Some(Value::Cplx(_))));
+}
+
+#[test]
+fn transfer_functions_combine_and_close_the_loop() {
+    let it = run("s = tf('s'); G = 1/(s+1); T = feedback(G*10, 1); k = dcgain(T); p = pole(T); [n, d] = tfdata(T, 'v');");
+    assert!(close(val(&it, "k"), 10.0 / 11.0));
+    assert!(close(val(&it, "p"), -11.0));
+    assert_eq!(num(&it, "d"), vec![1.0, 11.0]);
+}
+
+#[test]
+fn zero_order_hold_matches_the_textbook_formula() {
+    // 1/(s+a) with ZOH at T: (1 - e^{-aT})/a / (z - e^{-aT})
+    let it = run("Gd = c2d(tf(1, [1 2]), 0.1); [n, d] = tfdata(Gd, 'v');");
+    let e = (-0.2f64).exp();
+    let n = num(&it, "n");
+    let d = num(&it, "d");
+    assert!(close(n[n.len() - 1] / d[0], (1.0 - e) / 2.0), "{n:?} {d:?}");
+    assert!(close(d[1] / d[0], -e));
+}
+
+#[test]
+fn tustin_and_back_is_the_identity() {
+    let it = run("G = tf([1 3], [1 4 8]); Gd = c2d(G, 0.05, 'tustin'); Gc = d2c(Gd, 'tustin'); [n, d] = tfdata(Gc, 'v');");
+    let d = num(&it, "d");
+    assert!(close(d[1] / d[0], 4.0) && close(d[2] / d[0], 8.0), "{d:?}");
+}
+
+#[test]
+fn zoh_and_back_is_the_identity() {
+    let it = run("G = ss([0 1; -2 -3], [0; 1], [1 0], 0); Gd = c2d(G, 0.1); Gc = d2c(Gd); p = sort(real(pole(Gc)));");
+    let p = num(&it, "p");
+    assert!(close(p[0], -2.0) && close(p[1], -1.0), "{p:?}");
+}
+
+#[test]
+fn a_whole_sample_delay_becomes_z_to_the_minus_d() {
+    let it = run("G = tf(1, [1 1], 'InputDelay', 0.3); Gd = c2d(G, 0.1); n = order(Gd);");
+    assert!(close(val(&it, "n"), 4.0), "one pole plus three samples of delay");
+}
+
+#[test]
+fn step_response_overshoot_follows_the_damping() {
+    // ζ = 0.5: overshoot e^{-πζ/√(1-ζ²)} ≈ 16.3 %
+    let it = run("G = tf(4, [1 2 4]); S = stepinfo(G); o = S.Overshoot; ts = S.SettlingTime;");
+    assert!((val(&it, "o") - 16.3).abs() < 0.3, "{}", val(&it, "o"));
+    assert!(val(&it, "ts") > 3.0 && val(&it, "ts") < 4.5);
+}
+
+#[test]
+fn margins_of_a_third_order_loop() {
+    let it = run("[gm, pm, wg, wp] = margin(tf(10, [1 6 11 6]));");
+    assert!(close(val(&it, "gm"), 6.0));
+    assert!((val(&it, "wg") - 11f64.sqrt()).abs() < 1e-3);
+    assert!((val(&it, "pm") - 90.0).abs() < 0.5);
+}
+
+#[test]
+fn pole_placement_and_lqr_stabilise() {
+    let it = run(
+        "A = [0 1; 2 -1]; B = [0; 1]; K = place(A, B, [-3 -4]); e = sort(real(eig(A - B*K))); [K2, S, e2] = lqr(A, B, eye(2), 1); m = max(real(e2));",
+    );
+    let e = num(&it, "e");
+    assert!(close(e[0], -4.0) && close(e[1], -3.0), "{e:?}");
+    assert!(val(&it, "m") < 0.0);
+}
+
+#[test]
+fn state_space_and_transfer_function_agree() {
+    let it = run("[A, B, C, D] = tf2ss([1 2], [1 5 6]); [n, d] = ss2tf(A, B, C, D);");
+    assert_eq!(num(&it, "d"), vec![1.0, 5.0, 6.0]);
+    let n = num(&it, "n");
+    assert!(close(n[1], 1.0) && close(n[2], 2.0), "{n:?}");
+}
+
+#[test]
+fn plots_go_where_subplot_puts_them() {
+    let it = run("subplot(2,1,1); plot(1:3); subplot(2,1,2); semilogx([1 10 100], [1 2 3]); bode(tf(1,[1 1])); rlocus(tf(1,[1 2 0]));");
+    let f = &it.figures[0];
+    assert_eq!((f.rows, f.cols), (1, 1), "rlocus replaces the figure");
+    assert!(f.axes[0].1.equal && f.axes[0].1.series.len() >= 3);
+    let it = run("bode(tf(1,[1 1]))");
+    assert_eq!(it.figures[0].axes.len(), 2);
+    assert!(it.figures[0].axes.iter().all(|(_, a)| a.xlog));
+}
+
+#[test]
+fn functions_handles_structs_cells_and_control_flow() {
+    let src = "function y = sq(x)\n  y = x.^2;\nend\nf = @(t) 2*t + 1;\na = sq(3) + f(1);\ns.k = 5; s.name = 'x'; b = s.k;\nc = {1, 'dos', [3 4]}; d = c{3}(2);\nswitch 'b'\n  case {'a','b'}\n    e = 1;\n  otherwise\n    e = 2;\nend\ntry\n  error('boom');\ncatch err\n  m = err.message;\nend\n[t, y] = ode45(@(t, y) -y, [0 1], 1); yend = y(end);\nr = fzero(@(x) x^2 - 2, [0 2]);\nq = integral(@(x) x.^2, 0, 3);";
+    let it = run(src);
+    assert!(close(val(&it, "a"), 12.0));
+    assert!(close(val(&it, "b"), 5.0));
+    assert!(close(val(&it, "d"), 4.0));
+    assert!(close(val(&it, "e"), 1.0));
+    assert!(matches!(it.vars.get("m"), Some(Value::Str(s)) if s == "boom"));
+    assert!((val(&it, "yend") - (-1f64).exp()).abs() < 1e-3);
+    assert!((val(&it, "r") - 2f64.sqrt()).abs() < 1e-9);
+    assert!((val(&it, "q") - 9.0).abs() < 1e-6);
+}
+
+#[test]
+fn laplace_pairs_and_their_inverses() {
+    let out = text("syms t s\nF = laplace(exp(-2*t)*sin(3*t))\nf = ilaplace(1/(s^2 + 3*s + 2))\ng = ilaplace(1/(s*(s+1)^2))");
+    assert!(out.contains("3/(s^2 + 4*s + 13)"), "{out}");
+    assert!(out.contains("exp(-t) - exp(-2*t)"), "{out}");
+    assert!(out.contains("-t*exp(-t) - exp(-t) + 1"), "{out}");
+}
+
+#[test]
+fn z_transform_pairs_and_their_inverses() {
+    let out = text("syms k z\nX = ztrans(0.5^k, k, z)\nx = iztrans(z/((z-1)*(z-0.5)), z, k)");
+    assert!(out.contains("z/(z - 1/2)"), "{out}");
+    assert!(out.contains("-2*(1/2)^k + 2"), "{out}");
+}
+
+#[test]
+fn symbolic_calculus_and_algebra() {
+    let out = text(
+        "syms x s\nd = diff(x^3 + sin(x), x)\nI = int(x*exp(-x), x, 0, inf)\nP = partfrac((s+3)/((s+1)*(s+2)))\nF = factor(s^3 + 6*s^2 + 11*s + 6)\nc = sym2poly(expand((s+1)^2))",
+    );
+    assert!(out.contains("3*x^2 + cos(x)") || out.contains("cos(x) + 3*x^2"), "{out}");
+    assert!(out.contains("I =\n\n  1\n"), "{out}");
+    assert!(out.contains("2/(s + 1) - 1/(s + 2)"), "{out}");
+    assert!(out.contains("(s + 1)") && out.contains("(s + 2)") && out.contains("(s + 3)"), "{out}");
+    assert!(out.contains("1  2  1"), "{out}");
+}
+
+#[test]
+fn a_discrete_controller_holds_its_output_between_samples() {
+    let d = diagram::examples().into_iter().find(|d| d.name == "control_digital").unwrap_or_default();
+    let mut it = Interp::new();
+    let res = sim::simulate(&d, &mut it).unwrap_or_else(|e| panic!("{e}"));
+    let u = &res.scopes[0].signals[1];
+    let y = &res.scopes[0].signals[0];
+    // Between samples (every 0.1 s = 20 steps) the controller output doesn't move.
+    assert!((u[21] - u[39]).abs() < 1e-12 && (u[39] - u[40]).abs() > 1e-6, "{} {} {}", u[21], u[39], u[40]);
+    assert!((y[y.len() - 1] - 1.0).abs() < 0.02, "the integral action removes the error");
+}
+
+#[test]
+fn lti_block_takes_a_system_from_the_workspace() {
+    let mut d = Diagram::default();
+    let s = d.add(Kind::Step, [0.0, 0.0]);
+    let g = d.add(Kind::LtiSystem, [100.0, 0.0]);
+    let sc = d.add(Kind::Scope, [200.0, 0.0]);
+    if let Some(b) = d.block_mut(s) {
+        b.params = vec!["0".into(), "0".into(), "1".into()];
+    }
+    if let Some(b) = d.block_mut(g) {
+        b.params = vec!["G".into()];
+    }
+    let _ = d.connect(Port { block: s, port: 0 }, Port { block: g, port: 0 });
+    let _ = d.connect(Port { block: g, port: 0 }, Port { block: sc, port: 0 });
+    let mut it = Interp::new();
+    it.run("G = tf(2, [1 1]);").unwrap_or_else(|e| panic!("{e}"));
+    let res = sim::simulate(&d, &mut it).unwrap_or_else(|e| panic!("{e}"));
+    let y = &res.scopes[0].signals[0];
+    assert!((y[y.len() - 1] - 2.0).abs() < 0.01);
 }

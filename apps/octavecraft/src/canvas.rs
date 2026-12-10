@@ -58,7 +58,7 @@ const W: f32 = 120.0;
 
 pub fn block_rect(b: &Block) -> Rect {
     let h = (b.inputs() as f32 * 26.0 + 14.0).max(64.0);
-    let w = if matches!(b.kind, Kind::TransferFn | Kind::Function) { W + 30.0 } else { W };
+    let w = if matches!(b.kind, Kind::TransferFn | Kind::Function | Kind::DiscreteTf | Kind::LtiSystem) { W + 30.0 } else { W };
     Rect::from_center_size(pos2(b.pos[0], b.pos[1]), vec2(w, h))
 }
 
@@ -75,6 +75,10 @@ pub fn output_pos(b: &Block) -> Pos2 {
 
 /// A polynomial given as a row of coefficients, written in s ("2s² + 3s + 1").
 fn poly_text(src: &str) -> String {
+    poly_text_in(src, 's')
+}
+
+fn poly_text_in(src: &str, var: char) -> String {
     let mut it = Interp::new();
     let Ok(m) = it.eval_str(src) else { return src.to_string() };
     let c: Vec<f64> = m.data.iter().copied().skip_while(|v| *v == 0.0).collect();
@@ -103,10 +107,10 @@ fn poly_text(src: &str) -> String {
         }
         match pow {
             0 => {}
-            1 => out.push('s'),
-            2 => out.push_str("s²"),
-            3 => out.push_str("s³"),
-            p => out.push_str(&format!("s^{p}")),
+            1 => out.push(var),
+            2 => out.push_str(&format!("{var}²")),
+            3 => out.push_str(&format!("{var}³")),
+            p => out.push_str(&format!("{var}^{p}")),
         }
     }
     out
@@ -540,6 +544,41 @@ impl Canvas {
             Kind::Pid => text("PID", &FontId::proportional(18.0 * z)),
             Kind::Delay => text(&format!("T = {}", clip(b.param("delay"), 6)), font),
             Kind::Function => text(&format!("f(u) = {}", clip(b.param("expr"), 12)), &FontId::proportional(13.0 * z)),
+            Kind::DiscreteTf => {
+                let num = clip(&poly_text_in(b.param("num"), 'z'), 16);
+                let den = clip(&poly_text_in(b.param("den"), 'z'), 16);
+                let f = FontId::proportional(13.5 * z);
+                painter.text(c - vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, num, f.clone(), pal.text);
+                painter.line_segment([c + vec2(-r.width() * 0.38, 0.0), c + vec2(r.width() * 0.38, 0.0)], Stroke::new(1.2, pal.text));
+                painter.text(c + vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, den, f, pal.text);
+                painter.text(
+                    r.right_bottom() - vec2(6.0 * z, 4.0 * z),
+                    Align2::RIGHT_BOTTOM,
+                    format!("T={}", clip(b.param("ts"), 6)),
+                    FontId::proportional(10.0 * z),
+                    pal.text_dim,
+                );
+            }
+            Kind::UnitDelay => text("1/z", &FontId::proportional(18.0 * z)),
+            Kind::ZeroOrderHold => {
+                let w = 20.0 * z;
+                let h = 10.0 * z;
+                let pts = vec![
+                    c + vec2(-w, h),
+                    c + vec2(-w * 0.5, h),
+                    c + vec2(-w * 0.5, 0.0),
+                    c + vec2(0.0, 0.0),
+                    c + vec2(0.0, -h),
+                    c + vec2(w * 0.5, -h),
+                    c + vec2(w * 0.5, -h * 0.4),
+                    c + vec2(w, -h * 0.4),
+                ];
+                painter.add(Shape::line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::LtiSystem => {
+                painter.text(c - vec2(0.0, 9.0 * z), Align2::CENTER_CENTER, "LTI", FontId::proportional(15.0 * z), pal.text);
+                painter.text(c + vec2(0.0, 11.0 * z), Align2::CENTER_CENTER, clip(b.param("sys"), 16), FontId::monospace(12.0 * z), pal.text_dim);
+            }
         }
     }
 }

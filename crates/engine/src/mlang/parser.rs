@@ -1,11 +1,13 @@
 //! Statements and expressions, by precedence climbing (lowest first):
-//! `||`, `&&`, `|`, `&`, comparisons, `:`, `+ -`, `* / .* ./`, unary `- + ~`, `^ .^`, postfix `'`.
+//! `||`, `&&`, `|`, `&`, comparisons, `:`, `+ -`, `* / \ .* ./ .\`, unary `- + ~`, `^ .^`,
+//! postfix `'` `.'`, then indexing `()`, `{}` and fields `.name`.
 
 use super::lexer::{Tok, Token};
 
 #[derive(Clone, Debug)]
 pub enum Expr {
     Num(f64),
+    Imag(f64),
     Str(String),
     Ident(String),
     /// A bare `:` inside an index (`A(:, 1)`).
@@ -14,17 +16,35 @@ pub enum Expr {
     End,
     Unary(&'static str, Box<Expr>),
     Binary(&'static str, Box<Expr>, Box<Expr>),
-    Transpose(Box<Expr>),
+    /// `'` (conjugate) or `.'` (plain) transpose.
+    Transpose(Box<Expr>, bool),
     Range(Box<Expr>, Option<Box<Expr>>, Box<Expr>),
     /// `name(args)`: indexing a variable or calling a function, decided when it runs.
     Call(String, Vec<Expr>),
+    /// `expr(args)` after a field or another index.
+    Index(Box<Expr>, Vec<Expr>),
+    /// `expr{args}`: the contents of cells.
+    CellIndex(Box<Expr>, Vec<Expr>),
+    Field(Box<Expr>, String),
     Matrix(Vec<Vec<Expr>>),
+    CellLit(Vec<Vec<Expr>>),
+    /// `@(params) body`, with its source text for display.
+    Anon(Vec<String>, Box<Expr>, String),
+    /// `@name`.
+    FuncRef(String),
+}
+
+#[derive(Clone, Debug)]
+pub enum Access {
+    Paren(Vec<Expr>),
+    Brace(Vec<Expr>),
+    Field(String),
 }
 
 #[derive(Clone, Debug)]
 pub struct LValue {
     pub name: String,
-    pub index: Option<Vec<Expr>>,
+    pub path: Vec<Access>,
 }
 
 #[derive(Clone, Debug)]
@@ -34,8 +54,25 @@ pub enum Stmt {
     If { arms: Vec<(Expr, Vec<Stmt>)>, otherwise: Vec<Stmt> },
     For { var: String, e: Expr, body: Vec<Stmt> },
     While { cond: Expr, body: Vec<Stmt> },
+    Switch { subject: Expr, cases: Vec<(Expr, Vec<Stmt>)>, otherwise: Vec<Stmt> },
+    Try { body: Vec<Stmt>, var: Option<String>, handler: Vec<Stmt> },
     Break,
     Continue,
+    Return,
+}
+
+/// A function written in a script: `function [a, b] = name(x, y) … end`.
+#[derive(Clone, Debug)]
+pub struct FuncDef {
+    pub name: String,
+    pub params: Vec<String>,
+    pub outs: Vec<String>,
+    pub body: Vec<Stmt>,
+}
+
+pub struct Program {
+    pub body: Vec<Stmt>,
+    pub functions: Vec<FuncDef>,
 }
 
 pub struct Parser {
@@ -43,13 +80,34 @@ pub struct Parser {
     pos: usize,
     /// Depth of indexing parentheses, where `end` and a bare `:` mean something.
     index_depth: usize,
+    functions: Vec<FuncDef>,
 }
 
 type R<T> = Result<T, String>;
 
+const COMMANDS: [&str; 17] = [
+    "hold",
+    "grid",
+    "clear",
+    "close",
+    "format",
+    "clc",
+    "figure",
+    "clf",
+    "who",
+    "whos",
+    "syms",
+    "pkg",
+    "more",
+    "warning",
+    "axis",
+    "clearvars",
+    "echo",
+];
+
 impl Parser {
     pub fn new(toks: Vec<Token>) -> Self {
-        Self { toks, pos: 0, index_depth: 0 }
+        Self { toks, pos: 0, index_depth: 0, functions: Vec::new() }
     }
 
     fn peek(&self) -> &Tok {
@@ -83,23 +141,23 @@ impl Parser {
         matches!(self.peek(), Tok::Ident(s) if s == kw)
     }
 
-    pub fn program(&mut self) -> R<Vec<Stmt>> {
-        let body = self.block(&[])?;
+    pub fn program(&mut self) -> R<Program> {
+        let body = self.block(&[], true)?;
         if *self.peek() != Tok::Eof {
             return self.err(&format!("unexpected {}", describe(self.peek())));
         }
-        Ok(body)
+        Ok(Program { body, functions: std::mem::take(&mut self.functions) })
     }
 
-    /// Statements until one of the keywords `stops` (left unread) or the end.
-    fn block(&mut self, stops: &[&str]) -> R<Vec<Stmt>> {
+    /// Statements until one of the keywords `stops` (left unread) or, if allowed, the end.
+    fn block(&mut self, stops: &[&str], eof_ok: bool) -> R<Vec<Stmt>> {
         let mut out = Vec::new();
         loop {
             while matches!(self.peek(), Tok::Newline | Tok::Semi | Tok::Comma) {
                 self.next();
             }
             if *self.peek() == Tok::Eof {
-                if stops.is_empty() {
+                if eof_ok || stops.is_empty() {
                     return Ok(out);
                 }
                 return self.err("missing 'end'");
@@ -107,8 +165,67 @@ impl Parser {
             if stops.iter().any(|s| self.is_kw(s)) {
                 return Ok(out);
             }
+            if self.is_kw("function") {
+                self.function()?;
+                continue;
+            }
             out.push(self.statement()?);
         }
+    }
+
+    fn ident(&mut self, what: &str) -> R<String> {
+        match self.next() {
+            Tok::Ident(n) => Ok(n),
+            t => self.err(&format!("expected {what}, found {}", describe(&t))),
+        }
+    }
+
+    fn function(&mut self) -> R<()> {
+        self.next(); // function
+        // [a, b] = name(...) | a = name(...) | name(...)
+        let mut outs = Vec::new();
+        let name;
+        if *self.peek() == Tok::LBracket {
+            self.next();
+            loop {
+                match self.next() {
+                    Tok::Ident(n) => outs.push(n),
+                    Tok::Comma => {}
+                    Tok::RBracket => break,
+                    t => return self.err(&format!("unexpected {} in the output list", describe(&t))),
+                }
+            }
+            self.expect(Tok::Assign, "'='")?;
+            name = self.ident("the function's name")?;
+        } else {
+            let first = self.ident("the function's name")?;
+            if *self.peek() == Tok::Assign {
+                self.next();
+                outs.push(first);
+                name = self.ident("the function's name")?;
+            } else {
+                name = first;
+            }
+        }
+        let mut params = Vec::new();
+        if *self.peek() == Tok::LParen {
+            self.next();
+            loop {
+                match self.next() {
+                    Tok::Ident(n) => params.push(n),
+                    Tok::Op("~") => params.push("~".into()),
+                    Tok::Comma => {}
+                    Tok::RParen => break,
+                    t => return self.err(&format!("unexpected {} in the parameter list", describe(&t))),
+                }
+            }
+        }
+        let body = self.block(&["end", "function"], true)?;
+        if self.is_kw("end") {
+            self.next();
+        }
+        self.functions.push(FuncDef { name, params, outs, body });
+        Ok(())
     }
 
     fn end_of_statement(&mut self) -> R<bool> {
@@ -135,18 +252,18 @@ impl Parser {
                     self.next();
                     let mut arms = Vec::new();
                     let cond = self.expr()?;
-                    let body = self.block(&["elseif", "else", "end"])?;
+                    let body = self.block(&["elseif", "else", "end"], false)?;
                     arms.push((cond, body));
                     let mut otherwise = Vec::new();
                     loop {
                         if self.is_kw("elseif") {
                             self.next();
                             let c = self.expr()?;
-                            let b = self.block(&["elseif", "else", "end"])?;
+                            let b = self.block(&["elseif", "else", "end"], false)?;
                             arms.push((c, b));
                         } else if self.is_kw("else") {
                             self.next();
-                            otherwise = self.block(&["end"])?;
+                            otherwise = self.block(&["end"], false)?;
                         } else {
                             self.next(); // end
                             break;
@@ -154,31 +271,72 @@ impl Parser {
                     }
                     return Ok(Stmt::If { arms, otherwise });
                 }
-                "for" => {
+                "for" | "parfor" => {
                     self.next();
                     let paren = *self.peek() == Tok::LParen;
                     if paren {
                         self.next();
                     }
-                    let var = match self.next() {
-                        Tok::Ident(v) => v,
-                        _ => return self.err("expected a loop variable"),
-                    };
+                    let var = self.ident("a loop variable")?;
                     self.expect(Tok::Assign, "'='")?;
                     let e = self.expr()?;
                     if paren {
                         self.expect(Tok::RParen, "')'")?;
                     }
-                    let body = self.block(&["end"])?;
+                    let body = self.block(&["end"], false)?;
                     self.next();
                     return Ok(Stmt::For { var, e, body });
                 }
                 "while" => {
                     self.next();
                     let cond = self.expr()?;
-                    let body = self.block(&["end"])?;
+                    let body = self.block(&["end"], false)?;
                     self.next();
                     return Ok(Stmt::While { cond, body });
+                }
+                "switch" => {
+                    self.next();
+                    let subject = self.expr()?;
+                    let mut cases = Vec::new();
+                    let mut otherwise = Vec::new();
+                    while matches!(self.peek(), Tok::Newline | Tok::Semi | Tok::Comma) {
+                        self.next();
+                    }
+                    loop {
+                        if self.is_kw("case") {
+                            self.next();
+                            let v = self.expr()?;
+                            let body = self.block(&["case", "otherwise", "end"], false)?;
+                            cases.push((v, body));
+                        } else if self.is_kw("otherwise") {
+                            self.next();
+                            otherwise = self.block(&["case", "otherwise", "end"], false)?;
+                        } else if self.is_kw("end") {
+                            self.next();
+                            break;
+                        } else {
+                            return self.err("expected 'case', 'otherwise' or 'end' in the switch");
+                        }
+                    }
+                    return Ok(Stmt::Switch { subject, cases, otherwise });
+                }
+                "try" => {
+                    self.next();
+                    let body = self.block(&["catch", "end"], false)?;
+                    let mut var = None;
+                    let mut handler = Vec::new();
+                    if self.is_kw("catch") {
+                        self.next();
+                        if let Tok::Ident(v) = self.peek().clone()
+                            && matches!(self.peek_at(1), Tok::Newline | Tok::Semi | Tok::Comma)
+                        {
+                            self.next();
+                            var = Some(v);
+                        }
+                        handler = self.block(&["end"], false)?;
+                    }
+                    self.next(); // end
+                    return Ok(Stmt::Try { body, var, handler });
                 }
                 "break" => {
                     self.next();
@@ -188,20 +346,32 @@ impl Parser {
                     self.next();
                     return Ok(Stmt::Continue);
                 }
-                "function" => return self.err("defining functions is not supported yet"),
+                "return" => {
+                    self.next();
+                    return Ok(Stmt::Return);
+                }
                 _ => {}
             }
         }
-        // Command syntax: `hold on`, `grid off`, `clear all`, `close all`, `format long`, `clc`.
+        // Command syntax: `hold on`, `syms s t`, `pkg load control`, `clc`.
         if let Tok::Ident(name) = self.peek().clone()
             && COMMANDS.contains(&name.as_str())
-            && matches!(self.peek_at(1), Tok::Ident(_) | Tok::Newline | Tok::Semi | Tok::Comma | Tok::Eof)
+            && matches!(self.peek_at(1), Tok::Ident(_) | Tok::Num(_) | Tok::Newline | Tok::Semi | Tok::Comma | Tok::Eof)
         {
             self.next();
             let mut args = Vec::new();
-            while let Tok::Ident(word) = self.peek().clone() {
-                self.next();
-                args.push(Expr::Str(word));
+            loop {
+                match self.peek().clone() {
+                    Tok::Ident(word) => {
+                        self.next();
+                        args.push(Expr::Str(word));
+                    }
+                    Tok::Num(v) => {
+                        self.next();
+                        args.push(Expr::Str(fmt_num(v)));
+                    }
+                    _ => break,
+                }
             }
             let print = self.end_of_statement()?;
             return Ok(Stmt::Expr { e: Expr::Call(name, args), print, line });
@@ -212,7 +382,8 @@ impl Parser {
             let mut targets = Vec::new();
             loop {
                 match self.next() {
-                    Tok::Ident(n) => targets.push(LValue { name: n, index: None }),
+                    Tok::Ident(n) => targets.push(LValue { name: n, path: Vec::new() }),
+                    Tok::Op("~") => targets.push(LValue { name: "~".into(), path: Vec::new() }),
                     Tok::RBracket => break,
                     Tok::Comma => {}
                     _ => return self.err("expected a variable name"),
@@ -223,20 +394,41 @@ impl Parser {
             let print = self.end_of_statement()?;
             return Ok(Stmt::Assign { targets, e, print, line });
         }
-        // `x = ...` or `x(i) = ...`
+        // `x = …`, `x(i) = …`, `s.a{2}(3) = …`
         if let Tok::Ident(name) = self.peek().clone() {
             let save = self.pos;
             self.next();
-            let mut index = None;
-            if *self.peek() == Tok::LParen {
-                self.next();
-                index = Some(self.args()?);
+            let mut path = Vec::new();
+            let mut ok = true;
+            loop {
+                let access = match self.peek() {
+                    Tok::LParen => {
+                        self.next();
+                        self.args(Tok::RParen).map(Access::Paren)
+                    }
+                    Tok::LBrace => {
+                        self.next();
+                        self.args(Tok::RBrace).map(Access::Brace)
+                    }
+                    Tok::Dot => {
+                        self.next();
+                        self.ident("a field name").map(Access::Field)
+                    }
+                    _ => break,
+                };
+                match access {
+                    Ok(a) => path.push(a),
+                    Err(_) => {
+                        ok = false;
+                        break;
+                    }
+                }
             }
-            if *self.peek() == Tok::Assign {
+            if ok && *self.peek() == Tok::Assign {
                 self.next();
                 let e = self.expr()?;
                 let print = self.end_of_statement()?;
-                return Ok(Stmt::Assign { targets: vec![LValue { name, index }], e, print, line });
+                return Ok(Stmt::Assign { targets: vec![LValue { name, path }], e, print, line });
             }
             self.pos = save;
         }
@@ -249,39 +441,43 @@ impl Parser {
         let mut k = 1;
         loop {
             match self.peek_at(k) {
-                Tok::Ident(_) | Tok::Comma => k += 1,
+                Tok::Ident(_) | Tok::Comma | Tok::Op("~") => k += 1,
                 Tok::RBracket => return *self.peek_at(k + 1) == Tok::Assign,
                 _ => return false,
             }
         }
     }
 
-    /// Arguments after `(`, up to and including `)`.
-    fn args(&mut self) -> R<Vec<Expr>> {
+    /// Arguments after `(` or `{`, up to and including the closing token.
+    fn args(&mut self, close: Tok) -> R<Vec<Expr>> {
         self.index_depth += 1;
+        let result = self.args_inner(&close);
+        self.index_depth -= 1;
+        result
+    }
+
+    fn args_inner(&mut self, close: &Tok) -> R<Vec<Expr>> {
         let mut out = Vec::new();
-        if *self.peek() == Tok::RParen {
+        if self.peek() == close {
             self.next();
-            self.index_depth -= 1;
             return Ok(out);
         }
         loop {
-            if *self.peek() == Tok::Op(":") && matches!(self.peek_at(1), Tok::Comma | Tok::RParen) {
+            if *self.peek() == Tok::Op(":") && (matches!(self.peek_at(1), Tok::Comma) || self.peek_at(1) == close) {
                 self.next();
                 out.push(Expr::All);
             } else {
                 out.push(self.expr()?);
             }
-            match self.next() {
-                Tok::Comma => {}
-                Tok::RParen => break,
-                t => {
-                    self.index_depth -= 1;
-                    return self.err(&format!("expected ',' or ')', found {}", describe(&t)));
-                }
+            let t = self.next();
+            if t == Tok::Comma {
+                continue;
             }
+            if t == *close {
+                break;
+            }
+            return self.err(&format!("expected ',' or {}, found {}", describe(close), describe(&t)));
         }
-        self.index_depth -= 1;
         Ok(out)
     }
 
@@ -344,7 +540,7 @@ impl Parser {
 
     fn multiplicative(&mut self) -> R<Expr> {
         let mut lhs = self.unary()?;
-        while let Tok::Op(op @ ("*" | "/" | ".*" | "./")) = self.peek().clone() {
+        while let Tok::Op(op @ ("*" | "/" | ".*" | "./" | "\\" | ".\\")) = self.peek().clone() {
             self.next();
             let rhs = self.unary()?;
             lhs = Expr::Binary(op, Box::new(lhs), Box::new(rhs));
@@ -366,7 +562,7 @@ impl Parser {
         if let Tok::Op(op @ ("^" | ".^")) = self.peek().clone() {
             self.next();
             // Left-associative as in the language: 2^3^2 is (2^3)^2. Unary minus binds the exponent.
-            let exp = if let Tok::Op(u @ ("-" | "+")) = self.peek().clone() {
+            let exp = if let Tok::Op(u @ ("-" | "+" | "~")) = self.peek().clone() {
                 self.next();
                 Expr::Unary(u, Box::new(self.postfix()?))
             } else {
@@ -385,17 +581,67 @@ impl Parser {
 
     fn postfix(&mut self) -> R<Expr> {
         let mut e = self.primary()?;
-        while let Tok::Op("'" | ".'") = self.peek() {
-            self.next();
-            e = Expr::Transpose(Box::new(e));
+        loop {
+            match self.peek() {
+                Tok::Op("'") => {
+                    self.next();
+                    e = Expr::Transpose(Box::new(e), true);
+                }
+                Tok::Op(".'") => {
+                    self.next();
+                    e = Expr::Transpose(Box::new(e), false);
+                }
+                Tok::Dot => {
+                    self.next();
+                    let f = self.ident("a field name after '.'")?;
+                    e = Expr::Field(Box::new(e), f);
+                }
+                Tok::LParen if matches!(e, Expr::Field(..) | Expr::CellIndex(..) | Expr::Index(..)) => {
+                    self.next();
+                    let args = self.args(Tok::RParen)?;
+                    e = Expr::Index(Box::new(e), args);
+                }
+                Tok::LBrace if matches!(e, Expr::Ident(_) | Expr::Call(..) | Expr::Field(..) | Expr::CellIndex(..) | Expr::Index(..)) => {
+                    self.next();
+                    let args = self.args(Tok::RBrace)?;
+                    e = Expr::CellIndex(Box::new(e), args);
+                }
+                _ => break,
+            }
         }
         Ok(e)
     }
 
     fn primary(&mut self) -> R<Expr> {
+        let start = self.pos;
         match self.next() {
             Tok::Num(v) => Ok(Expr::Num(v)),
+            Tok::Imag(v) => Ok(Expr::Imag(v)),
             Tok::Str(s) => Ok(Expr::Str(s)),
+            Tok::At => {
+                if *self.peek() == Tok::LParen {
+                    self.next();
+                    let mut params = Vec::new();
+                    loop {
+                        match self.next() {
+                            Tok::Ident(n) => params.push(n),
+                            Tok::Op("~") => params.push("~".into()),
+                            Tok::Comma => {}
+                            Tok::RParen => break,
+                            t => return self.err(&format!("unexpected {} in @(…)", describe(&t))),
+                        }
+                    }
+                    let saved = self.index_depth;
+                    self.index_depth = 0;
+                    let body = self.expr()?;
+                    self.index_depth = saved;
+                    let text = self.text(start, self.pos);
+                    Ok(Expr::Anon(params, Box::new(body), text))
+                } else {
+                    let n = self.ident("a function name after '@'")?;
+                    Ok(Expr::FuncRef(n))
+                }
+            }
             Tok::Ident(name) => {
                 if name == "end" && self.index_depth > 0 {
                     return Ok(Expr::End);
@@ -405,7 +651,7 @@ impl Parser {
                 }
                 if *self.peek() == Tok::LParen {
                     self.next();
-                    let args = self.args()?;
+                    let args = self.args(Tok::RParen)?;
                     return Ok(Expr::Call(name, args));
                 }
                 Ok(Expr::Ident(name))
@@ -418,50 +664,101 @@ impl Parser {
                 self.expect(Tok::RParen, "')'")?;
                 Ok(e)
             }
-            Tok::LBracket => {
-                let saved = self.index_depth;
-                self.index_depth = 0;
-                let mut rows: Vec<Vec<Expr>> = vec![Vec::new()];
-                loop {
-                    match self.peek() {
-                        Tok::RBracket => {
-                            self.next();
-                            break;
-                        }
-                        Tok::Semi | Tok::Newline => {
-                            self.next();
-                            rows.push(Vec::new());
-                        }
-                        Tok::Comma => {
-                            self.next();
-                        }
-                        Tok::Eof => return self.err("missing ']'"),
-                        _ => {
-                            let e = self.expr()?;
-                            if let Some(r) = rows.last_mut() {
-                                r.push(e);
-                            }
-                        }
-                    }
-                }
-                self.index_depth = saved;
-                rows.retain(|r| !r.is_empty());
-                Ok(Expr::Matrix(rows))
-            }
+            Tok::LBracket => Ok(Expr::Matrix(self.rows(Tok::RBracket)?)),
+            Tok::LBrace => Ok(Expr::CellLit(self.rows(Tok::RBrace)?)),
             t => self.err(&format!("unexpected {}", describe(&t))),
         }
     }
+
+    /// The rows of `[…]` or `{…}` after the opening token.
+    fn rows(&mut self, close: Tok) -> R<Vec<Vec<Expr>>> {
+        let saved = self.index_depth;
+        self.index_depth = 0;
+        let mut rows: Vec<Vec<Expr>> = vec![Vec::new()];
+        loop {
+            match self.peek() {
+                t if *t == close => {
+                    self.next();
+                    break;
+                }
+                Tok::Semi | Tok::Newline => {
+                    self.next();
+                    rows.push(Vec::new());
+                }
+                Tok::Comma => {
+                    self.next();
+                }
+                Tok::Eof => {
+                    self.index_depth = saved;
+                    return self.err(&format!("missing {}", describe(&close)));
+                }
+                _ => {
+                    let e = self.expr()?;
+                    if let Some(r) = rows.last_mut() {
+                        r.push(e);
+                    }
+                }
+            }
+        }
+        self.index_depth = saved;
+        rows.retain(|r| !r.is_empty());
+        Ok(rows)
+    }
+
+    /// The source of tokens `from..to`, roughly as written (for showing an anonymous function).
+    fn text(&self, from: usize, to: usize) -> String {
+        let mut s = String::new();
+        let mut prev: Option<&Tok> = None;
+        for t in &self.toks[from..to.min(self.toks.len())] {
+            let piece = match &t.tok {
+                Tok::Num(v) => fmt_num(*v),
+                Tok::Imag(v) => format!("{}i", fmt_num(*v)),
+                Tok::Str(x) => format!("'{x}'"),
+                Tok::Ident(x) => x.clone(),
+                Tok::Op(o) => (*o).to_string(),
+                Tok::LParen => "(".into(),
+                Tok::RParen => ")".into(),
+                Tok::LBracket => "[".into(),
+                Tok::RBracket => "]".into(),
+                Tok::LBrace => "{".into(),
+                Tok::RBrace => "}".into(),
+                Tok::Comma => ", ".into(),
+                Tok::Semi => "; ".into(),
+                Tok::At => "@".into(),
+                Tok::Dot => ".".into(),
+                Tok::Assign => " = ".into(),
+                Tok::Newline | Tok::Eof => String::new(),
+            };
+            let word = |t: Option<&Tok>| matches!(t, Some(Tok::Num(_) | Tok::Ident(_) | Tok::Imag(_) | Tok::Str(_)));
+            if word(prev) && matches!(t.tok, Tok::Num(_) | Tok::Ident(_) | Tok::Imag(_)) {
+                s.push(' ');
+            }
+            s.push_str(&piece);
+            prev = Some(&t.tok);
+        }
+        // `@(x)body` reads better as `@(x) body`.
+        if s.starts_with("@(")
+            && let Some(i) = s.find(')')
+            && !s[i + 1..].starts_with(' ')
+        {
+            s.insert(i + 1, ' ');
+        }
+        s
+    }
 }
 
-const COMMANDS: [&str; 10] = ["hold", "grid", "clear", "close", "format", "clc", "figure", "clf", "who", "whos"];
+fn fmt_num(v: f64) -> String {
+    if v == v.trunc() && v.abs() < 1e15 { format!("{}", v as i64) } else { format!("{v}") }
+}
 
 fn is_block_kw(s: &str) -> bool {
-    matches!(s, "end" | "else" | "elseif")
+    matches!(s, "end" | "else" | "elseif" | "case" | "otherwise" | "catch" | "function")
 }
 
 fn describe(t: &Tok) -> String {
     match t {
         Tok::Num(v) => format!("number {v}"),
+        Tok::Imag(v) => format!("number {v}i"),
         Tok::Str(_) => "string".into(),
         Tok::Ident(s) => format!("'{s}'"),
         Tok::Op(o) => format!("'{o}'"),
@@ -469,6 +766,10 @@ fn describe(t: &Tok) -> String {
         Tok::RParen => "')'".into(),
         Tok::LBracket => "'['".into(),
         Tok::RBracket => "']'".into(),
+        Tok::LBrace => "'{'".into(),
+        Tok::RBrace => "'}'".into(),
+        Tok::At => "'@'".into(),
+        Tok::Dot => "'.'".into(),
         Tok::Comma => "','".into(),
         Tok::Semi => "';'".into(),
         Tok::Newline => "end of line".into(),

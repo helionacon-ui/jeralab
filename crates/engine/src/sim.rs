@@ -13,6 +13,8 @@ pub struct ScopeTrace {
     pub block: u32,
     pub name: String,
     pub signals: Vec<Vec<f64>>,
+    /// Every input comes from a sampled (discrete) block: draw as a staircase.
+    pub discrete: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,21 +43,57 @@ fn err(block: &Block, message: impl Into<String>) -> SimError {
 /// A block with its parameters turned into numbers.
 enum Op {
     Constant(f64),
-    Step { time: f64, initial: f64, final_: f64 },
-    Ramp { slope: f64, start: f64 },
-    Sine { amp: f64, w: f64, phase: f64, bias: f64 },
-    Pulse { amp: f64, period: f64, high: f64 },
+    Step {
+        time: f64,
+        initial: f64,
+        final_: f64,
+    },
+    Ramp {
+        slope: f64,
+        start: f64,
+    },
+    Sine {
+        amp: f64,
+        w: f64,
+        phase: f64,
+        bias: f64,
+    },
+    Pulse {
+        amp: f64,
+        period: f64,
+        high: f64,
+    },
     Clock,
     Gain(f64),
     Sum(Vec<f64>),
     Product,
     Function(Box<Expr>),
-    Integrator { x0: f64 },
+    Integrator {
+        x0: f64,
+    },
     Derivative,
     Lti(Companion),
-    Delay { delay: f64, initial: f64 },
-    Saturation { lo: f64, hi: f64 },
+    Delay {
+        delay: f64,
+        initial: f64,
+    },
+    Saturation {
+        lo: f64,
+        hi: f64,
+    },
     Scope,
+    /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
+    Zoh {
+        ts: f64,
+    },
+    UnitDelay {
+        ts: f64,
+        initial: f64,
+    },
+    DiscreteLti {
+        sys: Companion,
+        ts: f64,
+    },
 }
 
 struct Node {
@@ -89,6 +127,14 @@ fn vector_param(it: &mut Interp, b: &Block, key: &str) -> Result<Vec<f64>, SimEr
         return Err(err(b, format!("parameter '{key}' must be a row of coefficients")));
     }
     Ok(m.data)
+}
+
+fn sample_time(it: &mut Interp, b: &Block) -> Result<f64, SimError> {
+    let ts = scalar_param(it, b, "ts")?;
+    if ts <= 0.0 {
+        return Err(err(b, "the sample time must be positive"));
+    }
+    Ok(ts)
 }
 
 fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
@@ -164,6 +210,40 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
             (Op::Saturation { lo, hi }, 0, true)
         }
         Kind::Scope => (Op::Scope, 0, true),
+        Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
+        Kind::UnitDelay => (Op::UnitDelay { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
+        Kind::DiscreteTf => {
+            let num = vector_param(it, b, "num")?;
+            let den = vector_param(it, b, "den")?;
+            let sys = Companion::from_tf(&num, &den).map_err(|e| err(b, e))?;
+            let ft = sys.feedthrough();
+            (Op::DiscreteLti { sys, ts: sample_time(it, b)? }, 0, ft)
+        }
+        Kind::LtiSystem => {
+            let src = b.param("sys");
+            let v = it.eval_value(src).map_err(|e| err(b, format!("{src}: {e}")))?;
+            let sys = match v {
+                Value::Sys(s) => *s,
+                Value::Num(m) if m.len() == 1 => crate::control::Sys::gain(m.data[0], 0.0),
+                other => return Err(err(b, format!("{src} is a {}, not a system (tf, zpk or ss)", other.type_name()))),
+            };
+            if !sys.is_siso() {
+                return Err(err(b, "the system must have one input and one output (take one with G(i,j))"));
+            }
+            if sys.delay != 0.0 {
+                return Err(err(b, "the system has a delay: add a Delay block, or use pade(G, n)"));
+            }
+            let (num, den) = sys.tf_data().map_err(|e| err(b, e))?;
+            let comp = Companion::from_tf(&num, &den).map_err(|e| err(b, e))?;
+            let ft = comp.feedthrough();
+            if sys.is_discrete() {
+                let ts = if sys.ts > 0.0 { sys.ts } else { return Err(err(b, "a discrete system needs its sample time")) };
+                (Op::DiscreteLti { sys: comp, ts }, 0, ft)
+            } else {
+                let n = comp.order();
+                (Op::Lti(comp), n, ft)
+            }
+        }
     })
 }
 
@@ -185,6 +265,12 @@ pub struct Simulation {
     deriv_out: Vec<f64>,
     /// Delay blocks: (time, input) history.
     history: Vec<Vec<(f64, f64)>>,
+    /// Sampled blocks: their states, held outputs and the index of their next sample.
+    dstate: Vec<Vec<f64>>,
+    held: Vec<f64>,
+    next_hit: Vec<u64>,
+    /// True while the outputs computed are those of a recorded step (not a Runge–Kutta stage).
+    major: bool,
 }
 
 impl Simulation {
@@ -211,7 +297,27 @@ impl Simulation {
         }
         let order = Self::order(&nodes)?;
         let n = nodes.len();
-        Ok(Self { nodes, order, n_states, deriv_mem: vec![None; n], deriv_out: vec![0.0; n], history: vec![Vec::new(); n] })
+        let dstate = nodes
+            .iter()
+            .map(|nd| match &nd.op {
+                Op::DiscreteLti { sys, .. } => vec![0.0; sys.order()],
+                Op::UnitDelay { initial, .. } => vec![*initial],
+                _ => Vec::new(),
+            })
+            .collect();
+        let held = nodes.iter().map(|nd| if let Op::UnitDelay { initial, .. } = nd.op { initial } else { 0.0 }).collect();
+        Ok(Self {
+            nodes,
+            order,
+            n_states,
+            deriv_mem: vec![None; n],
+            deriv_out: vec![0.0; n],
+            history: vec![Vec::new(); n],
+            dstate,
+            held,
+            next_hit: vec![0; n],
+            major: false,
+        })
     }
 
     /// Kahn's algorithm over the links into blocks with direct feedthrough.
@@ -281,8 +387,9 @@ impl Simulation {
     }
 
     /// Every block's output at time `t` for the states `x`.
-    fn outputs(&self, it: &mut Interp, t: f64, x: &[f64], y: &mut [f64]) -> Result<(), SimError> {
-        for &k in &self.order {
+    fn outputs(&mut self, it: &mut Interp, t: f64, x: &[f64], y: &mut [f64]) -> Result<(), SimError> {
+        for idx in 0..self.order.len() {
+            let k = self.order[idx];
             let node = &self.nodes[k];
             let u = |i: usize| -> f64 { node.inputs.get(i).map_or(0.0, |&(s, _)| y[s]) };
             let x0 = &x[node.state_at..node.state_at + node.states];
@@ -329,6 +436,21 @@ impl Simulation {
                 Op::Delay { delay, initial } => self.delayed(k, t, *delay, *initial),
                 Op::Saturation { lo, hi } => u(0).clamp(*lo, *hi),
                 Op::Scope => 0.0,
+                Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } => {
+                    let ts = *ts;
+                    let hit = self.major && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts;
+                    if hit {
+                        let uk = u(0);
+                        let out = match &node.op {
+                            Op::Zoh { .. } => uk,
+                            Op::UnitDelay { .. } => self.dstate[k][0],
+                            Op::DiscreteLti { sys, .. } => sys.output(&self.dstate[k], uk),
+                            _ => 0.0,
+                        };
+                        self.held[k] = out;
+                    }
+                    self.held[k]
+                }
             };
             if !v.is_finite() {
                 return Err(err(
@@ -378,12 +500,18 @@ impl Simulation {
                     block: self.nodes[k].block.id,
                     name: self.nodes[k].block.name.clone(),
                     signals: vec![Vec::with_capacity(steps + 1); self.nodes[k].inputs.len()],
+                    discrete: self.nodes[k]
+                        .inputs
+                        .iter()
+                        .all(|&(s, _)| matches!(self.nodes[s].op, Op::Zoh { .. } | Op::UnitDelay { .. } | Op::DiscreteLti { .. })),
                 })
                 .collect(),
         };
         for i in 0..=steps {
             let t = i as f64 * h;
+            self.major = true;
             self.outputs(it, t, &x, &mut y)?;
+            self.major = false;
             // Record, and update the blocks that remember past inputs.
             result.t.push(t);
             for (s, &k) in scopes.iter().enumerate() {
@@ -392,6 +520,24 @@ impl Simulation {
                 }
             }
             for k in 0..n {
+                // Sampled blocks advance their state at their sample instants.
+                if let Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } = self.nodes[k].op
+                    && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts
+                {
+                    let uk = self.nodes[k].inputs.first().map_or(0.0, |&(s, _)| y[s]);
+                    match &self.nodes[k].op {
+                        Op::UnitDelay { .. } => self.dstate[k][0] = uk,
+                        Op::DiscreteLti { sys, .. } => {
+                            let mut next = vec![0.0; sys.order()];
+                            sys.derivative(&self.dstate[k], uk, &mut next);
+                            self.dstate[k] = next;
+                        }
+                        _ => {}
+                    }
+                    while t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts {
+                        self.next_hit[k] += 1;
+                    }
+                }
                 let u = self.nodes[k].inputs.first().map(|&(s, _)| y[s]);
                 match self.nodes[k].op {
                     Op::Derivative => {
