@@ -1264,8 +1264,8 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
             let mut v = Matrix::filled(n, n, 0.0);
             for (k, lam) in e.iter().enumerate() {
                 let vec = super::linalg::null_vector(&CMatrix::from_real(&a), *lam);
-                for r in 0..n {
-                    v.set(r, k, vec.data[r].re);
+                for (r, x) in vec.data.iter().enumerate() {
+                    v.set(r, k, x.re);
                 }
             }
             let t = super::linalg::inverse(&v)?;

@@ -759,8 +759,8 @@ fn eig_full(a: &CMatrix) -> R<(CMatrix, CMatrix)> {
     let mut d = CMatrix::new(n, n, vec![C::default(); n * n]);
     for (k, &lam) in vals.iter().enumerate() {
         let v = linalg::null_vector(a, lam);
-        for r in 0..n {
-            vmat.set(r, k, v.data[r]);
+        for (r, x) in v.data.iter().enumerate() {
+            vmat.set(r, k, *x);
         }
         d.set(k, k, lam);
     }
@@ -1877,10 +1877,10 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Optio
                 let (nx, ny) = (x.len(), y.len());
                 let mut xx = Matrix::filled(ny, nx, 0.0);
                 let mut yy = Matrix::filled(ny, nx, 0.0);
-                for r in 0..ny {
-                    for col in 0..nx {
-                        xx.set(r, col, x.data[col]);
-                        yy.set(r, col, y.data[r]);
+                for (r, yv) in y.data.iter().enumerate() {
+                    for (col, xv) in x.data.iter().enumerate() {
+                        xx.set(r, col, *xv);
+                        yy.set(r, col, *yv);
                     }
                 }
                 Ok(vec![Value::Num(xx), Value::Num(yy)])
