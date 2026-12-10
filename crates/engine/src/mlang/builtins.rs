@@ -944,8 +944,8 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             if m.is_vector() {
                 let n = m.len();
                 let mut out = Matrix::filled(n, n, 0.0);
-                for k in 0..n {
-                    out.set(k, k, m.data[k]);
+                for (k, v) in m.data.iter().enumerate() {
+                    out.set(k, k, *v);
                 }
                 Ok(nm(out))
             } else {
