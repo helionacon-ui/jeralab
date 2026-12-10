@@ -1,0 +1,13 @@
+//! A small interpreter for matrix scripts in the familiar `.m` style: real matrices, ranges,
+//! indexing, `if`/`for`/`while`, about 150 built-in functions and `plot`. Written from the
+//! language's public documentation; no other implementation's source was used.
+
+pub mod builtins;
+pub mod interp;
+pub mod lexer;
+pub mod linalg;
+pub mod parser;
+pub mod value;
+
+pub use interp::{Figure, Interp, Series};
+pub use value::{Matrix, Value};

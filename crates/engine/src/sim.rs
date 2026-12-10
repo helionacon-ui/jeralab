@@ -1,0 +1,500 @@
+//! Simulating a [`Diagram`]: parameters are evaluated in the script workspace, blocks are put in
+//! an order where every block that passes its input straight through comes after its sources,
+//! and the continuous states advance with fixed-step fourth-order Runge–Kutta.
+
+use crate::diagram::{Block, Diagram, Kind, Port};
+use crate::lti::Companion;
+use crate::mlang::parser::Expr;
+use crate::mlang::{Interp, Matrix, Value};
+
+/// What one scope recorded: one row per signal, each as long as [`SimResult::t`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScopeTrace {
+    pub block: u32,
+    pub name: String,
+    pub signals: Vec<Vec<f64>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SimResult {
+    pub t: Vec<f64>,
+    pub scopes: Vec<ScopeTrace>,
+}
+
+/// A simulation error, tied to the block it is about when there is one (for the editor to mark).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SimError {
+    pub block: Option<u32>,
+    pub message: String,
+}
+
+impl std::fmt::Display for SimError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+fn err(block: &Block, message: impl Into<String>) -> SimError {
+    SimError { block: Some(block.id), message: format!("{}: {}", block.name, message.into()) }
+}
+
+/// A block with its parameters turned into numbers.
+enum Op {
+    Constant(f64),
+    Step { time: f64, initial: f64, final_: f64 },
+    Ramp { slope: f64, start: f64 },
+    Sine { amp: f64, w: f64, phase: f64, bias: f64 },
+    Pulse { amp: f64, period: f64, high: f64 },
+    Clock,
+    Gain(f64),
+    Sum(Vec<f64>),
+    Product,
+    Function(Box<Expr>),
+    Integrator { x0: f64 },
+    Derivative,
+    Lti(Companion),
+    Delay { delay: f64, initial: f64 },
+    Saturation { lo: f64, hi: f64 },
+    Scope,
+}
+
+struct Node {
+    block: Block,
+    op: Op,
+    /// Where each input comes from: (node index, output port).
+    inputs: Vec<(usize, usize)>,
+    /// First continuous state in the shared state vector.
+    state_at: usize,
+    states: usize,
+    /// The output depends on the input at the same instant.
+    feedthrough: bool,
+}
+
+fn scalar_param(it: &mut Interp, b: &Block, key: &str) -> Result<f64, SimError> {
+    let src = b.param(key);
+    let m = it.eval_str(src).map_err(|e| err(b, format!("parameter '{key}' = {src}: {e}")))?;
+    if m.len() != 1 {
+        return Err(err(b, format!("parameter '{key}' must be one number, not a {}x{} matrix", m.rows, m.cols)));
+    }
+    if !m.data[0].is_finite() {
+        return Err(err(b, format!("parameter '{key}' is not a finite number")));
+    }
+    Ok(m.data[0])
+}
+
+fn vector_param(it: &mut Interp, b: &Block, key: &str) -> Result<Vec<f64>, SimError> {
+    let src = b.param(key);
+    let m: Matrix = it.eval_str(src).map_err(|e| err(b, format!("parameter '{key}' = {src}: {e}")))?;
+    if !m.is_vector() && !m.is_empty() {
+        return Err(err(b, format!("parameter '{key}' must be a row of coefficients")));
+    }
+    Ok(m.data)
+}
+
+fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
+    Ok(match b.kind {
+        Kind::Constant => (Op::Constant(scalar_param(it, b, "value")?), 0, false),
+        Kind::Step => (
+            Op::Step { time: scalar_param(it, b, "time")?, initial: scalar_param(it, b, "initial")?, final_: scalar_param(it, b, "final")? },
+            0,
+            false,
+        ),
+        Kind::Ramp => (Op::Ramp { slope: scalar_param(it, b, "slope")?, start: scalar_param(it, b, "start")? }, 0, false),
+        Kind::Sine => (
+            Op::Sine {
+                amp: scalar_param(it, b, "amplitude")?,
+                w: scalar_param(it, b, "frequency")?,
+                phase: scalar_param(it, b, "phase")?,
+                bias: scalar_param(it, b, "bias")?,
+            },
+            0,
+            false,
+        ),
+        Kind::Pulse => {
+            let period = scalar_param(it, b, "period")?;
+            if period <= 0.0 {
+                return Err(err(b, "the period must be positive"));
+            }
+            let duty = scalar_param(it, b, "duty")?.clamp(0.0, 100.0);
+            (Op::Pulse { amp: scalar_param(it, b, "amplitude")?, period, high: period * duty / 100.0 }, 0, false)
+        }
+        Kind::Clock => (Op::Clock, 0, false),
+        Kind::Gain => (Op::Gain(scalar_param(it, b, "gain")?), 0, true),
+        Kind::Sum => (Op::Sum(b.signs()), 0, true),
+        Kind::Product => (Op::Product, 0, true),
+        Kind::Function => {
+            let e = Interp::parse_expr(b.param("expr")).map_err(|e| err(b, format!("expression: {e}")))?;
+            (Op::Function(Box::new(e)), 0, true)
+        }
+        Kind::Integrator => (Op::Integrator { x0: scalar_param(it, b, "initial")? }, 1, false),
+        Kind::Derivative => (Op::Derivative, 0, false),
+        Kind::TransferFn => {
+            let num = vector_param(it, b, "num")?;
+            let den = vector_param(it, b, "den")?;
+            let sys = Companion::from_tf(&num, &den).map_err(|e| err(b, e))?;
+            let n = sys.order();
+            let ft = sys.feedthrough();
+            (Op::Lti(sys), n, ft)
+        }
+        Kind::Pid => {
+            // Kp + Ki/s + Kd·N·s/(s+N) = (a s² + b s + c) / (s² + N s), with
+            // a = Kp + Kd·N, b = Kp·N + Ki, c = Ki·N.
+            let (kp, ki, kd, n) = (scalar_param(it, b, "kp")?, scalar_param(it, b, "ki")?, scalar_param(it, b, "kd")?, scalar_param(it, b, "n")?);
+            if n <= 0.0 {
+                return Err(err(b, "the derivative filter N must be positive"));
+            }
+            let sys = Companion::from_tf(&[kp + kd * n, kp * n + ki, ki * n], &[1.0, n, 0.0]).map_err(|e| err(b, e))?;
+            let order = sys.order();
+            let ft = sys.feedthrough();
+            (Op::Lti(sys), order, ft)
+        }
+        Kind::Delay => {
+            let delay = scalar_param(it, b, "delay")?;
+            if delay < 0.0 {
+                return Err(err(b, "the delay can't be negative"));
+            }
+            (Op::Delay { delay, initial: scalar_param(it, b, "initial")? }, 0, false)
+        }
+        Kind::Saturation => {
+            let hi = scalar_param(it, b, "upper")?;
+            let lo = scalar_param(it, b, "lower")?;
+            if lo > hi {
+                return Err(err(b, "the lower limit is above the upper limit"));
+            }
+            (Op::Saturation { lo, hi }, 0, true)
+        }
+        Kind::Scope => (Op::Scope, 0, true),
+    })
+}
+
+/// Workspace variable names for scope data: the scope's name if it is a valid identifier.
+pub fn var_name(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    if s.is_empty() || s.starts_with(|c: char| c.is_ascii_digit()) {
+        s.insert(0, 'x');
+    }
+    s
+}
+
+pub struct Simulation {
+    nodes: Vec<Node>,
+    order: Vec<usize>,
+    n_states: usize,
+    /// Derivative blocks: (previous input, previous time) and the held output.
+    deriv_mem: Vec<Option<(f64, f64)>>,
+    deriv_out: Vec<f64>,
+    /// Delay blocks: (time, input) history.
+    history: Vec<Vec<(f64, f64)>>,
+}
+
+impl Simulation {
+    pub fn new(d: &Diagram, it: &mut Interp) -> Result<Self, SimError> {
+        if d.blocks.is_empty() {
+            return Err(SimError { block: None, message: "the diagram is empty: add blocks from the palette".into() });
+        }
+        let mut nodes = Vec::with_capacity(d.blocks.len());
+        let mut n_states = 0;
+        for b in &d.blocks {
+            let (op, states, feedthrough) = compile(it, b)?;
+            nodes.push(Node { block: b.clone(), op, inputs: Vec::new(), state_at: n_states, states, feedthrough });
+            n_states += states;
+        }
+        let index_of = |id: u32| d.blocks.iter().position(|b| b.id == id);
+        for (k, b) in d.blocks.iter().enumerate() {
+            for port in 0..b.inputs() {
+                let src = d.source_of(Port { block: b.id, port }).and_then(|p| index_of(p.block).map(|i| (i, p.port)));
+                match src {
+                    Some(s) => nodes[k].inputs.push(s),
+                    None => return Err(err(b, format!("input {} is not connected", port + 1))),
+                }
+            }
+        }
+        let order = Self::order(&nodes)?;
+        let n = nodes.len();
+        Ok(Self { nodes, order, n_states, deriv_mem: vec![None; n], deriv_out: vec![0.0; n], history: vec![Vec::new(); n] })
+    }
+
+    /// Kahn's algorithm over the links into blocks with direct feedthrough.
+    fn order(nodes: &[Node]) -> Result<Vec<usize>, SimError> {
+        let n = nodes.len();
+        let mut indeg = vec![0usize; n];
+        let mut next: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (k, node) in nodes.iter().enumerate() {
+            if node.feedthrough {
+                for &(src, _) in &node.inputs {
+                    indeg[k] += 1;
+                    next[src].push(k);
+                }
+            }
+        }
+        let mut queue: Vec<usize> = (0..n).filter(|&k| indeg[k] == 0).collect();
+        let mut order = Vec::with_capacity(n);
+        while let Some(k) = queue.pop() {
+            order.push(k);
+            for &m in &next[k] {
+                indeg[m] -= 1;
+                if indeg[m] == 0 {
+                    queue.push(m);
+                }
+            }
+        }
+        if order.len() < n {
+            let stuck = (0..n).find(|&k| indeg[k] > 0).unwrap_or(0);
+            return Err(SimError {
+                block: Some(nodes[stuck].block.id),
+                message: format!(
+                    "algebraic loop through {}: every path in a feedback loop needs an integrator, a strictly proper transfer function, a delay or a derivative",
+                    nodes[stuck].block.name
+                ),
+            });
+        }
+        Ok(order)
+    }
+
+    fn initial_state(&self) -> Vec<f64> {
+        let mut x = vec![0.0; self.n_states];
+        for node in &self.nodes {
+            if let Op::Integrator { x0 } = node.op {
+                x[node.state_at] = x0;
+            }
+        }
+        x
+    }
+
+    fn delayed(&self, k: usize, t: f64, delay: f64, initial: f64) -> f64 {
+        let h = &self.history[k];
+        let target = t - delay;
+        if h.is_empty() || target < h[0].0 {
+            return initial;
+        }
+        // The history is in time order: find the samples around the target.
+        let i = h.partition_point(|(tt, _)| *tt <= target);
+        if i >= h.len() {
+            return h[h.len() - 1].1;
+        }
+        if i == 0 {
+            return h[0].1;
+        }
+        let (t0, u0) = h[i - 1];
+        let (t1, u1) = h[i];
+        if t1 == t0 { u1 } else { u0 + (u1 - u0) * (target - t0) / (t1 - t0) }
+    }
+
+    /// Every block's output at time `t` for the states `x`.
+    fn outputs(&self, it: &mut Interp, t: f64, x: &[f64], y: &mut [f64]) -> Result<(), SimError> {
+        for &k in &self.order {
+            let node = &self.nodes[k];
+            let u = |i: usize| -> f64 { node.inputs.get(i).map_or(0.0, |&(s, _)| y[s]) };
+            let x0 = &x[node.state_at..node.state_at + node.states];
+            let v = match &node.op {
+                Op::Constant(c) => *c,
+                Op::Step { time, initial, final_ } => {
+                    if t >= *time {
+                        *final_
+                    } else {
+                        *initial
+                    }
+                }
+                Op::Ramp { slope, start } => {
+                    if t >= *start {
+                        slope * (t - start)
+                    } else {
+                        0.0
+                    }
+                }
+                Op::Sine { amp, w, phase, bias } => amp * (w * t + phase).sin() + bias,
+                Op::Pulse { amp, period, high } => {
+                    if t.rem_euclid(*period) < *high {
+                        *amp
+                    } else {
+                        0.0
+                    }
+                }
+                Op::Clock => t,
+                Op::Gain(g) => g * u(0),
+                Op::Sum(signs) => signs.iter().enumerate().map(|(i, s)| s * u(i)).sum(),
+                Op::Product => (0..node.inputs.len()).map(u).product(),
+                Op::Function(e) => {
+                    it.set("u", Value::scalar(u(0)));
+                    it.set("t", Value::scalar(t));
+                    match it.eval_expr(e) {
+                        Ok(Value::Num(m)) if m.len() == 1 => m.data[0],
+                        Ok(_) => return Err(err(&node.block, "the expression must give one number")),
+                        Err(e) => return Err(err(&node.block, e)),
+                    }
+                }
+                Op::Integrator { .. } => x0[0],
+                Op::Derivative => self.deriv_out[k],
+                Op::Lti(sys) => sys.output(x0, if sys.feedthrough() { u(0) } else { 0.0 }),
+                Op::Delay { delay, initial } => self.delayed(k, t, *delay, *initial),
+                Op::Saturation { lo, hi } => u(0).clamp(*lo, *hi),
+                Op::Scope => 0.0,
+            };
+            if !v.is_finite() {
+                return Err(err(
+                    &node.block,
+                    format!("the signal became {} at t = {t:.4} s (it diverged?)", if v.is_nan() { "NaN" } else { "infinite" }),
+                ));
+            }
+            y[k] = v;
+        }
+        Ok(())
+    }
+
+    fn derivatives(&self, y: &[f64], x: &[f64], dx: &mut [f64]) {
+        for node in &self.nodes {
+            let u = node.inputs.first().map_or(0.0, |&(s, _)| y[s]);
+            match &node.op {
+                Op::Integrator { .. } => dx[node.state_at] = u,
+                Op::Lti(sys) => {
+                    let r = node.state_at..node.state_at + node.states;
+                    sys.derivative(&x[r.clone()], u, &mut dx[r]);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Runs from 0 to `t_end` with step `h`, recording every scope at every step.
+    pub fn run(&mut self, it: &mut Interp, t_end: f64, h: f64) -> Result<SimResult, SimError> {
+        if !h.is_finite() || !t_end.is_finite() || h <= 0.0 || t_end <= 0.0 {
+            return Err(SimError { block: None, message: "the final time and the step must be positive numbers".into() });
+        }
+        let steps = (t_end / h).round() as usize;
+        if steps > 1_000_000 {
+            return Err(SimError { block: None, message: format!("{steps} steps is too many: make the step larger or the time shorter") });
+        }
+        let n = self.nodes.len();
+        let mut x = self.initial_state();
+        let ns = self.n_states;
+        let (mut k1, mut k2, mut k3, mut k4, mut tmp) = (vec![0.0; ns], vec![0.0; ns], vec![0.0; ns], vec![0.0; ns], vec![0.0; ns]);
+        let mut y = vec![0.0; n];
+        let scopes: Vec<usize> = (0..n).filter(|&k| matches!(self.nodes[k].op, Op::Scope)).collect();
+        let mut result = SimResult {
+            t: Vec::with_capacity(steps + 1),
+            scopes: scopes
+                .iter()
+                .map(|&k| ScopeTrace {
+                    block: self.nodes[k].block.id,
+                    name: self.nodes[k].block.name.clone(),
+                    signals: vec![Vec::with_capacity(steps + 1); self.nodes[k].inputs.len()],
+                })
+                .collect(),
+        };
+        for i in 0..=steps {
+            let t = i as f64 * h;
+            self.outputs(it, t, &x, &mut y)?;
+            // Record, and update the blocks that remember past inputs.
+            result.t.push(t);
+            for (s, &k) in scopes.iter().enumerate() {
+                for (j, &(src, _)) in self.nodes[k].inputs.iter().enumerate() {
+                    result.scopes[s].signals[j].push(y[src]);
+                }
+            }
+            for k in 0..n {
+                let u = self.nodes[k].inputs.first().map(|&(s, _)| y[s]);
+                match self.nodes[k].op {
+                    Op::Derivative => {
+                        if let Some(u) = u {
+                            if let Some((pu, pt)) = self.deriv_mem[k]
+                                && t > pt
+                            {
+                                self.deriv_out[k] = (u - pu) / (t - pt);
+                            }
+                            self.deriv_mem[k] = Some((u, t));
+                        }
+                    }
+                    Op::Delay { delay, .. } => {
+                        if let Some(u) = u {
+                            let hist = &mut self.history[k];
+                            hist.push((t, u));
+                            // Keep only what the delay can still reach.
+                            let keep_from = t - delay - 2.0 * h;
+                            let cut = hist.partition_point(|(tt, _)| *tt < keep_from);
+                            if cut > 1024 {
+                                hist.drain(..cut - 1);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if i == steps || ns == 0 {
+                continue;
+            }
+            self.derivatives(&y, &x, &mut k1);
+            for j in 0..ns {
+                tmp[j] = x[j] + 0.5 * h * k1[j];
+            }
+            self.outputs(it, t + 0.5 * h, &tmp, &mut y)?;
+            self.derivatives(&y, &tmp, &mut k2);
+            for j in 0..ns {
+                tmp[j] = x[j] + 0.5 * h * k2[j];
+            }
+            self.outputs(it, t + 0.5 * h, &tmp, &mut y)?;
+            self.derivatives(&y, &tmp, &mut k3);
+            for j in 0..ns {
+                tmp[j] = x[j] + h * k3[j];
+            }
+            self.outputs(it, t + h, &tmp, &mut y)?;
+            self.derivatives(&y, &tmp, &mut k4);
+            for j in 0..ns {
+                x[j] += h / 6.0 * (k1[j] + 2.0 * k2[j] + 2.0 * k3[j] + k4[j]);
+            }
+        }
+        Ok(result)
+    }
+}
+
+/// Evaluates the diagram's time settings, simulates it, and puts the results in the workspace:
+/// `t_sim` (a column) and, for each scope, a matrix with one column per input.
+pub fn simulate(d: &Diagram, it: &mut Interp) -> Result<SimResult, SimError> {
+    let t_end = it.eval_str(&d.stop_time).map_err(|e| SimError { block: None, message: format!("final time: {e}") })?;
+    let h = it.eval_str(&d.step).map_err(|e| SimError { block: None, message: format!("step: {e}") })?;
+    let (Some(&t_end), Some(&h)) = (t_end.data.first(), h.data.first()) else {
+        return Err(SimError { block: None, message: "the final time and the step must be numbers".into() });
+    };
+    // Function blocks set `u` and `t` while they run: put back what the workspace had.
+    let saved: Vec<(&str, Option<Value>)> = ["u", "t"].iter().map(|k| (*k, it.vars.get(*k).cloned())).collect();
+    let run = Simulation::new(d, it).and_then(|mut sim| sim.run(it, t_end, h));
+    for (k, v) in saved {
+        match v {
+            Some(v) => it.set(k, v),
+            None => {
+                it.vars.remove(k);
+            }
+        }
+    }
+    let res = run?;
+    let n = res.t.len();
+    it.set("t_sim", Value::Num(Matrix::new(n, 1, res.t.clone())));
+    for sc in &res.scopes {
+        let mut data = Vec::with_capacity(n * sc.signals.len());
+        for s in &sc.signals {
+            data.extend_from_slice(s);
+        }
+        it.set(&var_name(&sc.name), Value::Num(Matrix::new(n, sc.signals.len(), data)));
+    }
+    Ok(res)
+}
+
+/// Results as CSV text: time, then one column per scope input.
+pub fn to_csv(res: &SimResult) -> String {
+    let mut s = String::from("t");
+    for sc in &res.scopes {
+        for j in 0..sc.signals.len() {
+            s.push_str(&format!(",{}_{}", sc.name, j + 1));
+        }
+    }
+    s.push('\n');
+    for (i, t) in res.t.iter().enumerate() {
+        s.push_str(&format!("{t}"));
+        for sc in &res.scopes {
+            for sig in &sc.signals {
+                s.push_str(&format!(",{}", sig[i]));
+            }
+        }
+        s.push('\n');
+    }
+    s
+}

@@ -1,0 +1,38 @@
+[package]
+name = "octavecraft"
+description = "OctaveCraft for Android phones and tablets: block diagrams, simulation and matrix scripts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The workspace forbids unsafe code; Android's entry point needs `#[unsafe(no_mangle)]`, so this
+# crate denies it instead and allows it on that one function.
+[lints.rust]
+unsafe_code = "deny"
+
+[lib]
+# cdylib: the liboctavecraft.so the APK's NativeActivity loads; rlib: the desktop preview and tests.
+crate-type = ["cdylib", "rlib"]
+name = "octavecraft"
+
+[[bin]]
+name = "octavecraft-preview"
+path = "src/preview.rs"
+
+[dependencies]
+octavecraft-engine = { workspace = true }
+egui = { workspace = true }
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { workspace = true, features = ["default_fonts", "glow", "android-native-activity", "persistence"] }
+android_logger = "0.15"
+winit = { version = "0.30", default-features = false, features = ["android-native-activity", "rwh_06"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { workspace = true, features = ["default_fonts", "glow", "persistence", "wayland", "x11"] }
+env_logger = { version = "0.11", default-features = false, features = ["auto-color"] }

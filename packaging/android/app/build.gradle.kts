@@ -1,0 +1,61 @@
+plugins {
+    id("com.android.application")
+}
+
+// The app's version, from the workspace Cargo.toml (package.sh passes it).
+val appVersion: String = (findProperty("appVersion") as String?) ?: "0.0.0"
+val versionParts = appVersion.split("-")[0].split(".").map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)
+
+android {
+    namespace = "io.github.helionacon.octavecraft"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "io.github.helionacon.octavecraft"
+        // Android 8 and later; the Galaxy A54 and the Tab S9 FE run Android 13 or later.
+        minSdk = 26
+        targetSdk = 35
+        versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
+        versionName = appVersion
+    }
+
+    signingConfigs {
+        // A release keystore when the repository has one (secrets ANDROID_KEYSTORE_*), else the
+        // debug key, which every device installs from but no store accepts.
+        create("release") {
+            val store = System.getenv("ANDROID_KEYSTORE_FILE")
+            if (store != null && file(store).exists()) {
+                storeFile = file(store)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            } else {
+                initWith(getByName("debug"))
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    // One APK per processor: arm64-v8a for both phones and tablets, x86_64 for the emulator.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Extracted to disk as NativeActivity expects on every Android version it supports.
+            useLegacyPackaging = true
+        }
+    }
+}

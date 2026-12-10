@@ -1,0 +1,584 @@
+//! The block-diagram editor. Made for fingers and the S Pen as much as a mouse:
+//!
+//! * drag a block to move it; drag the empty canvas to pan; pinch (or ctrl + wheel) to zoom;
+//! * drag from an output port (right side) to an input port (left side) or onto a block to link;
+//! * or tap an output port, then tap the block or input to link to — easier on a phone;
+//! * tap a block to select it and edit its parameters.
+
+use egui::epaint::CubicBezierShape;
+use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
+use octavecraft_engine::diagram::{Block, Diagram, Kind, Port};
+use octavecraft_engine::mlang::Interp;
+
+use crate::theme;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Drag {
+    None,
+    Pan,
+    Block { id: u32, grab: Vec2, moved: bool },
+    Link { from: Port },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hit {
+    Output(Port),
+    Input(Port),
+    Block(u32),
+    Nothing,
+}
+
+pub struct Canvas {
+    pub offset: Vec2,
+    pub zoom: f32,
+    drag: Drag,
+    /// An output tapped, waiting for the input to link it to.
+    pub pending: Option<Port>,
+    /// Fit the view to the diagram on the next frame.
+    pub fit_next: bool,
+    /// Where the last block from the palette went, so the next one doesn't cover it.
+    add_cursor: u32,
+}
+
+impl Default for Canvas {
+    fn default() -> Self {
+        Self { offset: vec2(40.0, 40.0), zoom: 1.0, drag: Drag::None, pending: None, fit_next: true, add_cursor: 0 }
+    }
+}
+
+/// What to highlight while painting.
+#[derive(Clone, Copy)]
+struct Marks {
+    selected: Option<u32>,
+    error_block: Option<u32>,
+    pointer: Option<Pos2>,
+}
+
+const W: f32 = 120.0;
+
+pub fn block_rect(b: &Block) -> Rect {
+    let h = (b.inputs() as f32 * 26.0 + 14.0).max(64.0);
+    let w = if matches!(b.kind, Kind::TransferFn | Kind::Function) { W + 30.0 } else { W };
+    Rect::from_center_size(pos2(b.pos[0], b.pos[1]), vec2(w, h))
+}
+
+pub fn input_pos(b: &Block, k: usize) -> Pos2 {
+    let r = block_rect(b);
+    let n = b.inputs().max(1);
+    pos2(r.left(), r.top() + r.height() * (k as f32 + 1.0) / (n as f32 + 1.0))
+}
+
+pub fn output_pos(b: &Block) -> Pos2 {
+    let r = block_rect(b);
+    pos2(r.right(), r.center().y)
+}
+
+/// A polynomial given as a row of coefficients, written in s ("2s² + 3s + 1").
+fn poly_text(src: &str) -> String {
+    let mut it = Interp::new();
+    let Ok(m) = it.eval_str(src) else { return src.to_string() };
+    let c: Vec<f64> = m.data.iter().copied().skip_while(|v| *v == 0.0).collect();
+    if c.is_empty() {
+        return "0".into();
+    }
+    let n = c.len() - 1;
+    let mut out = String::new();
+    for (k, &v) in c.iter().enumerate() {
+        if v == 0.0 {
+            continue;
+        }
+        let pow = n - k;
+        let sign = if v < 0.0 { "−" } else { "+" };
+        if out.is_empty() {
+            if v < 0.0 {
+                out.push('−');
+            }
+        } else {
+            out.push_str(&format!(" {sign} "));
+        }
+        let a = v.abs();
+        let num = if a.fract() == 0.0 { format!("{}", a as i64) } else { format!("{a:.3}").trim_end_matches('0').to_string() };
+        if pow == 0 || a != 1.0 {
+            out.push_str(&num);
+        }
+        match pow {
+            0 => {}
+            1 => out.push('s'),
+            2 => out.push_str("s²"),
+            3 => out.push_str("s³"),
+            p => out.push_str(&format!("s^{p}")),
+        }
+    }
+    out
+}
+
+impl Canvas {
+    fn to_screen(&self, rect: Rect, p: Pos2) -> Pos2 {
+        rect.min + self.offset + p.to_vec2() * self.zoom
+    }
+    fn to_canvas(&self, rect: Rect, p: Pos2) -> Pos2 {
+        ((p - rect.min - self.offset) / self.zoom).to_pos2()
+    }
+
+    /// A free spot near the middle of what is on screen, for a block added from the palette.
+    pub fn spot_for_new(&mut self, view: Rect) -> [f32; 2] {
+        let local = Rect::from_min_size(Pos2::ZERO, view.size());
+        let c = self.to_canvas(local, local.center());
+        let k = self.add_cursor % 6;
+        self.add_cursor += 1;
+        [(c.x + k as f32 * 24.0 - 60.0).round(), (c.y + k as f32 * 24.0 - 60.0).round()]
+    }
+
+    fn hit(&self, d: &Diagram, rect: Rect, p: Pos2) -> Hit {
+        let reach = 22.0; // screen points: a finger's width
+        let mut best: Option<(f32, Hit)> = None;
+        for b in &d.blocks {
+            if b.kind.outputs() > 0 {
+                let dist = self.to_screen(rect, output_pos(b)).distance(p);
+                if dist < reach && best.is_none_or(|(bd, _)| dist < bd) {
+                    best = Some((dist, Hit::Output(Port { block: b.id, port: 0 })));
+                }
+            }
+            for k in 0..b.inputs() {
+                let dist = self.to_screen(rect, input_pos(b, k)).distance(p);
+                if dist < reach && best.is_none_or(|(bd, _)| dist < bd) {
+                    best = Some((dist, Hit::Input(Port { block: b.id, port: k })));
+                }
+            }
+        }
+        if let Some((_, h)) = best {
+            return h;
+        }
+        let cp = self.to_canvas(rect, p);
+        // The topmost (last drawn) block wins.
+        for b in d.blocks.iter().rev() {
+            if block_rect(b).expand(4.0).contains(cp) {
+                return Hit::Block(b.id);
+            }
+        }
+        Hit::Nothing
+    }
+
+    /// The input a link dropped onto a block should go to: the first free one, else the only one.
+    fn input_for_block(d: &Diagram, id: u32) -> Option<Port> {
+        let b = d.block(id)?;
+        let n = b.inputs();
+        (0..n).map(|k| Port { block: id, port: k }).find(|p| d.source_of(*p).is_none()).or(if n == 1 {
+            Some(Port { block: id, port: 0 })
+        } else {
+            None
+        })
+    }
+
+    pub fn fit(&mut self, d: &Diagram, size: Vec2) {
+        let Some(bb) = d.blocks.iter().map(block_rect).reduce(|a, b| a.union(b)) else {
+            self.zoom = 1.0;
+            self.offset = vec2(40.0, 40.0);
+            return;
+        };
+        let bb = bb.expand(30.0);
+        // Never so small that blocks can't be read or tapped: on a phone held upright, a wide
+        // diagram starts at its left end and the rest is a swipe away.
+        self.zoom = (size.x / bb.width()).min(size.y / bb.height()).clamp(0.6, 1.6);
+        self.offset = size / 2.0 - bb.center().to_vec2() * self.zoom;
+        if bb.width() * self.zoom > size.x {
+            self.offset.x = -bb.left() * self.zoom;
+        }
+    }
+
+    /// Draws the diagram and handles touch. Returns a status message when a link was made or refused.
+    pub fn ui(&mut self, ui: &mut egui::Ui, d: &mut Diagram, selected: &mut Option<u32>, error_block: Option<u32>) -> Option<String> {
+        let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let pal = theme::palette(ui.visuals().dark_mode);
+        let mut message = None;
+        if self.fit_next {
+            self.fit(d, rect.size());
+            self.fit_next = false;
+        }
+
+        // Pinch and wheel zoom around the fingers or the pointer; two-finger pan.
+        let (zoom, pan, multi) = ui.input(|i| {
+            let mt = i.multi_touch();
+            let z = mt.map_or(i.zoom_delta(), |m| m.zoom_delta);
+            let pan = mt.map_or(Vec2::ZERO, |m| m.translation_delta);
+            (z, pan, mt.is_some())
+        });
+        if resp.hovered() || multi {
+            if (zoom - 1.0).abs() > 1e-4 {
+                let center = ui.input(|i| i.multi_touch().map(|m| m.center_pos).or(i.pointer.hover_pos())).unwrap_or(rect.center());
+                let before = self.to_canvas(rect, center);
+                self.zoom = (self.zoom * zoom).clamp(0.25, 3.0);
+                let after = self.to_screen(rect, before);
+                self.offset += center - after;
+            }
+            self.offset += pan;
+            if !multi {
+                let scroll = ui.input(|i| i.smooth_scroll_delta);
+                if !ui.input(|i| i.modifiers.command) {
+                    self.offset += scroll;
+                }
+            }
+        }
+
+        // Dragging.
+        if multi {
+            self.drag = Drag::None;
+        } else if resp.drag_started() {
+            let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or_default();
+            self.drag = match self.hit(d, rect, origin) {
+                Hit::Output(p) => Drag::Link { from: p },
+                Hit::Block(id) | Hit::Input(Port { block: id, .. }) => {
+                    *selected = Some(id);
+                    let pos = d.block(id).map_or(Pos2::ZERO, |b| pos2(b.pos[0], b.pos[1]));
+                    // Bring it to the front.
+                    if let Some(k) = d.blocks.iter().position(|b| b.id == id) {
+                        let b = d.blocks.remove(k);
+                        d.blocks.push(b);
+                    }
+                    Drag::Block { id, grab: pos - self.to_canvas(rect, origin), moved: false }
+                }
+                Hit::Nothing => Drag::Pan,
+            };
+        }
+        let pointer = resp.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()));
+        if resp.dragged() {
+            let at = pointer.map(|p| self.to_canvas(rect, p));
+            match &mut self.drag {
+                Drag::Pan => self.offset += resp.drag_delta(),
+                Drag::Block { id, grab, moved } => {
+                    if let (Some(at), Some(b)) = (at, d.block_mut(*id)) {
+                        let c = at + *grab;
+                        b.pos = [c.x, c.y];
+                        *moved = true;
+                    }
+                }
+                Drag::Link { .. } | Drag::None => {}
+            }
+        }
+        if resp.drag_stopped() {
+            match self.drag {
+                Drag::Block { id, moved: true, .. } => {
+                    if let Some(b) = d.block_mut(id) {
+                        b.pos = [(b.pos[0] / 10.0).round() * 10.0, (b.pos[1] / 10.0).round() * 10.0];
+                    }
+                }
+                Drag::Link { from } => {
+                    if let Some(p) = pointer {
+                        let to = match self.hit(d, rect, p) {
+                            Hit::Input(port) => Some(port),
+                            Hit::Block(id) if id != from.block => Self::input_for_block(d, id),
+                            _ => None,
+                        };
+                        if let Some(to) = to {
+                            message = Some(self.link(d, from, to));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            self.drag = Drag::None;
+        }
+
+        // Taps.
+        if resp.clicked()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            match self.hit(d, rect, p) {
+                Hit::Output(port) => {
+                    self.pending = if self.pending == Some(port) { None } else { Some(port) };
+                    *selected = Some(port.block);
+                    if self.pending.is_some() {
+                        message = Some("Ahora toca el bloque o la entrada a la que conectar".into());
+                    }
+                }
+                Hit::Input(port) => {
+                    if let Some(from) = self.pending.take() {
+                        message = Some(self.link(d, from, port));
+                    } else {
+                        *selected = Some(port.block);
+                    }
+                }
+                Hit::Block(id) => {
+                    if let Some(from) = self.pending.take()
+                        && from.block != id
+                    {
+                        match Self::input_for_block(d, id) {
+                            Some(to) => message = Some(self.link(d, from, to)),
+                            None => message = Some("Ese bloque no tiene entradas libres: toca una entrada concreta".into()),
+                        }
+                    } else {
+                        *selected = Some(id);
+                    }
+                }
+                Hit::Nothing => {
+                    *selected = None;
+                    self.pending = None;
+                }
+            }
+        }
+
+        self.paint(ui, rect, d, Marks { selected: *selected, error_block, pointer }, &pal);
+        message
+    }
+
+    fn link(&mut self, d: &mut Diagram, from: Port, to: Port) -> String {
+        if from.block == to.block && d.block(from.block).is_some_and(|b| !matches!(b.kind, Kind::Integrator | Kind::TransferFn | Kind::Delay)) {
+            return "Un bloque no puede alimentarse a sí mismo directamente".into();
+        }
+        match d.connect(from, to) {
+            Ok(()) => {
+                let a = d.block(from.block).map_or("", |b| b.name.as_str());
+                let b = d.block(to.block).map_or("", |b| b.name.as_str());
+                format!("Conectado {a} → {b} (entrada {})", to.port + 1)
+            }
+            Err(e) => e,
+        }
+    }
+
+    fn paint(&self, ui: &egui::Ui, rect: Rect, d: &Diagram, marks: Marks, pal: &theme::Palette) {
+        let Marks { selected, error_block, pointer } = marks;
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, pal.canvas);
+        // Dot grid.
+        let step = 20.0 * self.zoom;
+        if step > 6.0 {
+            let start = rect.min + vec2(self.offset.x.rem_euclid(step), self.offset.y.rem_euclid(step));
+            let mut y = start.y;
+            while y < rect.bottom() {
+                let mut x = start.x;
+                while x < rect.right() {
+                    painter.circle_filled(pos2(x, y), 1.1, pal.dots);
+                    x += step;
+                }
+                y += step;
+            }
+        }
+        let z = self.zoom;
+        let s = |p: Pos2| self.to_screen(rect, p);
+
+        // Links.
+        for l in &d.links {
+            let (Some(a), Some(b)) = (d.block(l.from.block), d.block(l.to.block)) else { continue };
+            let color = if selected == Some(a.id) || selected == Some(b.id) { pal.accent } else { pal.link };
+            let (from, to) = (output_pos(a), input_pos(b, l.to.port));
+            if to.x < from.x + 30.0 {
+                // A link that runs backwards (feedback) goes around, below both blocks.
+                let low = block_rect(a).bottom().max(block_rect(b).bottom()) + 34.0;
+                let pts = [from, from + vec2(22.0, 0.0), pos2(from.x + 22.0, low), pos2(to.x - 22.0, low), pos2(to.x - 22.0, to.y), to];
+                let pts: Vec<Pos2> = pts.iter().map(|p| s(*p)).collect();
+                painter.add(Shape::line(pts.clone(), Stroke::new(2.0, color)));
+                arrow(&painter, pts[pts.len() - 1], color, z);
+            } else {
+                wire(&painter, s(from), s(to), color, z);
+            }
+        }
+        // A link being dragged, or waiting for its second tap.
+        if let Drag::Link { from } = self.drag
+            && let (Some(b), Some(p)) = (d.block(from.block), pointer)
+        {
+            wire(&painter, s(output_pos(b)), p, pal.accent, z);
+        }
+
+        let title_font = FontId::proportional(15.0 * z);
+        let name_font = FontId::proportional(12.5 * z);
+        for b in &d.blocks {
+            let r = Rect::from_min_max(s(block_rect(b).min), s(block_rect(b).max));
+            if !r.intersects(rect.expand(50.0)) {
+                continue;
+            }
+            let is_sel = selected == Some(b.id);
+            let is_err = error_block == Some(b.id);
+            let border = if is_err {
+                pal.error
+            } else if is_sel {
+                pal.accent
+            } else {
+                pal.block_border
+            };
+            let width = if is_sel || is_err { 2.5 } else { 1.3 };
+            let radius = 10.0 * z;
+            painter.rect_filled(r.translate(vec2(0.0, 2.0 * z)), radius, Color32::from_black_alpha(if ui.visuals().dark_mode { 60 } else { 18 }));
+            if b.kind == Kind::Gain {
+                // A gain is drawn as the usual triangle.
+                let tri =
+                    vec![r.left_top() + vec2(4.0 * z, 2.0 * z), pos2(r.right() - 4.0 * z, r.center().y), r.left_bottom() + vec2(4.0 * z, -2.0 * z)];
+                painter.add(Shape::convex_polygon(tri, pal.block, Stroke::new(width, border)));
+            } else {
+                painter.rect(r, radius, pal.block, Stroke::new(width, border), StrokeKind::Inside);
+            }
+            self.symbol(&painter, b, r, &title_font, pal);
+            painter.text(
+                pos2(r.center().x, r.bottom() + 4.0 * z),
+                Align2::CENTER_TOP,
+                &b.name,
+                name_font.clone(),
+                if is_err { pal.error } else { pal.text_dim },
+            );
+
+            // Ports: a hollow circle for inputs (filled once linked), a filled arrow tip for outputs.
+            for k in 0..b.inputs() {
+                let p = s(input_pos(b, k));
+                let linked = d.source_of(Port { block: b.id, port: k }).is_some();
+                painter.circle(
+                    p,
+                    6.0 * z.max(0.7),
+                    if linked { pal.link } else { pal.block },
+                    Stroke::new(1.8, if linked { pal.link } else { pal.error }),
+                );
+                if b.kind == Kind::Sum {
+                    let sign = b.signs().get(k).copied().unwrap_or(1.0);
+                    painter.text(
+                        p + vec2(10.0 * z, 0.0),
+                        Align2::LEFT_CENTER,
+                        if sign < 0.0 { "−" } else { "+" },
+                        FontId::proportional(14.0 * z),
+                        pal.text,
+                    );
+                }
+            }
+            if b.kind.outputs() > 0 {
+                let p = s(output_pos(b));
+                let pending = self.pending == Some(Port { block: b.id, port: 0 });
+                let r = 7.0 * z.max(0.7);
+                if pending {
+                    painter.circle_stroke(p, r + 6.0, Stroke::new(2.0, pal.accent));
+                }
+                painter.add(Shape::convex_polygon(vec![p + vec2(-r, -r), p + vec2(r, 0.0), p + vec2(-r, r)], pal.accent, Stroke::NONE));
+            }
+        }
+
+        if d.blocks.is_empty() {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "Añade bloques desde «Bloques», o abre un ejemplo",
+                FontId::proportional(17.0),
+                pal.text_dim,
+            );
+        }
+    }
+
+    fn symbol(&self, painter: &egui::Painter, b: &Block, r: Rect, font: &FontId, pal: &theme::Palette) {
+        let z = self.zoom;
+        let c = r.center();
+        let text = |t: &str, f: &FontId| {
+            painter.text(c, Align2::CENTER_CENTER, t, f.clone(), pal.text);
+        };
+        let clip =
+            |s: &str, n: usize| if s.chars().count() > n { format!("{}…", s.chars().take(n - 1).collect::<String>()) } else { s.to_string() };
+        match b.kind {
+            Kind::TransferFn => {
+                let num = clip(&poly_text(b.param("num")), 16);
+                let den = clip(&poly_text(b.param("den")), 16);
+                let f = FontId::proportional(13.5 * z);
+                painter.text(c - vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, num, f.clone(), pal.text);
+                painter.line_segment([c + vec2(-r.width() * 0.38, 0.0), c + vec2(r.width() * 0.38, 0.0)], Stroke::new(1.2, pal.text));
+                painter.text(c + vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, den, f, pal.text);
+            }
+            Kind::Scope => {
+                let screen = Rect::from_center_size(c, vec2(r.width() * 0.62, r.height() * 0.5).min(vec2(80.0 * z, 40.0 * z)));
+                painter.rect_filled(screen, 4.0 * z, pal.plot_bg);
+                painter.rect_stroke(screen, 4.0 * z, Stroke::new(1.2, pal.block_border), StrokeKind::Inside);
+                let pts: Vec<Pos2> = (0..=24)
+                    .map(|k| {
+                        let f = k as f32 / 24.0;
+                        pos2(screen.left() + f * screen.width(), screen.center().y - (f * 9.0).sin() * screen.height() * 0.3 * (1.0 - f * 0.5))
+                    })
+                    .collect();
+                painter.add(Shape::line(pts, Stroke::new(1.6, pal.series[0])));
+            }
+            Kind::Saturation => {
+                let w = 22.0 * z;
+                let pts = vec![c + vec2(-w, w * 0.6), c + vec2(-w * 0.45, w * 0.6), c + vec2(w * 0.45, -w * 0.6), c + vec2(w, -w * 0.6)];
+                painter.add(Shape::line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::Step => {
+                let w = 20.0 * z;
+                let pts = vec![c + vec2(-w, w * 0.6), c + vec2(0.0, w * 0.6), c + vec2(0.0, -w * 0.6), c + vec2(w, -w * 0.6)];
+                painter.add(Shape::line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::Sine => {
+                let w = 24.0 * z;
+                let pts: Vec<Pos2> = (0..=30)
+                    .map(|k| {
+                        let f = k as f32 / 30.0;
+                        c + vec2(-w + 2.0 * w * f, -(f * std::f32::consts::TAU).sin() * w * 0.5)
+                    })
+                    .collect();
+                painter.add(Shape::line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::Ramp => {
+                let w = 20.0 * z;
+                painter.add(Shape::line(vec![c + vec2(-w, w * 0.6), c + vec2(w, -w * 0.6)], Stroke::new(2.0, pal.text)));
+            }
+            Kind::Pulse => {
+                let w = 22.0 * z;
+                let h = w * 0.55;
+                let pts = vec![
+                    c + vec2(-w, h),
+                    c + vec2(-w * 0.6, h),
+                    c + vec2(-w * 0.6, -h),
+                    c + vec2(-w * 0.1, -h),
+                    c + vec2(-w * 0.1, h),
+                    c + vec2(w * 0.3, h),
+                    c + vec2(w * 0.3, -h),
+                    c + vec2(w * 0.8, -h),
+                    c + vec2(w * 0.8, h),
+                    c + vec2(w, h),
+                ];
+                painter.add(Shape::line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::Gain => {
+                painter.text(c - vec2(10.0 * z, 0.0), Align2::CENTER_CENTER, clip(b.param("gain"), 7), font.clone(), pal.text);
+            }
+            Kind::Constant => text(&clip(b.param("value"), 9), font),
+            Kind::Clock => text("t", &FontId::proportional(20.0 * z)),
+            Kind::Sum => text("Σ", &FontId::proportional(24.0 * z)),
+            Kind::Product => text("×", &FontId::proportional(24.0 * z)),
+            Kind::Integrator => text("1/s", &FontId::proportional(18.0 * z)),
+            Kind::Derivative => text("du/dt", font),
+            Kind::Pid => text("PID", &FontId::proportional(18.0 * z)),
+            Kind::Delay => text(&format!("T = {}", clip(b.param("delay"), 6)), font),
+            Kind::Function => text(&format!("f(u) = {}", clip(b.param("expr"), 12)), &FontId::proportional(13.0 * z)),
+        }
+    }
+}
+
+fn wire(painter: &egui::Painter, a: Pos2, b: Pos2, color: Color32, zoom: f32) {
+    let dx = ((b.x - a.x).abs() * 0.5).max(40.0 * zoom);
+    let shape =
+        CubicBezierShape::from_points_stroke([a, a + vec2(dx, 0.0), b - vec2(dx, 0.0), b], false, Color32::TRANSPARENT, Stroke::new(2.0, color));
+    painter.add(shape);
+    arrow(painter, b, color, zoom);
+}
+
+/// An arrowhead pointing right, its tip at the input port.
+fn arrow(painter: &egui::Painter, tip: Pos2, color: Color32, zoom: f32) {
+    let s = 6.0 * zoom.max(0.7);
+    let tip = tip - vec2(5.0 * zoom.max(0.7), 0.0);
+    painter.add(Shape::convex_polygon(vec![tip + vec2(-s * 1.6, -s), tip, tip + vec2(-s * 1.6, s)], color, Stroke::NONE));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polynomials_read_in_powers_of_s() {
+        assert_eq!(poly_text("[2 3 1]"), "2s² + 3s + 1");
+        assert_eq!(poly_text("[1 0 -4]"), "s² − 4");
+        assert_eq!(poly_text("K"), "K", "an expression that needs the workspace stays as written");
+    }
+
+    #[test]
+    fn a_tap_near_a_port_finds_it_before_the_block() {
+        let mut d = Diagram::default();
+        let g = d.add(Kind::Gain, [100.0, 100.0]);
+        let c = Canvas { offset: Vec2::ZERO, zoom: 1.0, ..Default::default() };
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        let b = d.block(g).cloned().expect("the block just added");
+        assert_eq!(c.hit(&d, rect, output_pos(&b) + vec2(-8.0, 3.0)), Hit::Output(Port { block: g, port: 0 }));
+        assert_eq!(c.hit(&d, rect, pos2(100.0, 100.0)), Hit::Block(g));
+        assert_eq!(c.hit(&d, rect, pos2(700.0, 500.0)), Hit::Nothing);
+    }
+}
