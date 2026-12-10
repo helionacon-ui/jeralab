@@ -11,9 +11,28 @@ use crate::{App, Dialog, EntryKind, Page, Ribbon, TopTab, Typing, theme};
 /// A panel's title strip.
 pub(crate) fn header(ui: &mut egui::Ui, title: &str) {
     let pal = theme::palette(false);
+    let icon = [
+        ("Carpeta", Icon::Folder),
+        ("Ventana", Icon::Console),
+        ("Espacio", Icon::Table),
+        ("Historial", Icon::History),
+        ("Editor", Icon::Editor),
+        ("Modelo", Icon::Blocks),
+        ("Gráficas", Icon::Chart),
+        ("Biblioteca", Icon::Library),
+    ]
+    .into_iter()
+    .find(|(start, _)| title.starts_with(start))
+    .map(|(_, icon)| icon);
     egui::Frame::new().fill(pal.header).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(title).strong().size(13.0).color(pal.text));
+        ui.horizontal(|ui| {
+            if let Some(icon) = icon {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+                icons::paint(ui.painter(), icon, rect, None);
+            }
+            ui.label(RichText::new(title).strong().size(13.0).color(pal.text));
+        });
     });
 }
 
@@ -320,7 +339,7 @@ impl App {
             }
         });
         group(ui, "ARCHIVO", |ui| {
-            if big(ui, Icon::NewScript, "Nuevo\nmodelo").clicked() {
+            if big(ui, Icon::NewModel, "Nuevo\nmodelo").clicked() {
                 self.dialog = Some(Dialog::ConfirmNewModel);
             }
             if big(ui, Icon::Open, "Abrir\nmodelo").clicked() {
@@ -370,7 +389,7 @@ impl App {
         if touch_row {
             // On a touch screen: history and run buttons, as there are no arrow keys.
             egui::Panel::bottom("prompt_keys").frame(egui::Frame::new()).show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button("⬆").clicked() {
                         self.history_step(-1);
                         self.focus_prompt = true;
@@ -379,7 +398,7 @@ impl App {
                         self.history_step(1);
                         self.focus_prompt = true;
                     }
-                    for snippet in ["(", ")", "[", "]", ";", "'", "=", "*", "/", "^"] {
+                    for snippet in ["(", ")", "[", "]", ";", ",", ":", ".", "'", "=", "+", "-", "*", "/", "^", "@", "%"] {
                         if ui.add(egui::Button::new(RichText::new(snippet).monospace()).min_size(egui::vec2(30.0, 0.0))).clicked() {
                             self.input.push_str(snippet);
                             self.focus_prompt = true;
@@ -530,36 +549,34 @@ impl App {
         let scripts = self.store.list(Folder::Scripts);
         let models = self.store.list(Folder::Diagrams);
         let exports = self.store.list(Folder::Exports);
+        if self.store.shared {
+            ui.label(RichText::new("Documentos/OctaveCraft: lo ves desde la app Archivos y desde el PC.").small().color(pal.text_dim));
+        }
         if scripts.is_empty() && models.is_empty() && exports.is_empty() {
             ui.label(RichText::new("La carpeta está vacía. Guarda un script o un modelo y aparecerá aquí.").small().color(pal.text_dim));
         }
         for n in &scripts {
-            if ui
-                .add(egui::Label::new(RichText::new(format!("{n}.m")).monospace()).sense(egui::Sense::click()))
-                .on_hover_text("Abrir en el editor")
-                .clicked()
-            {
+            if icons::row(ui, Icon::ScriptFile, &format!("{n}.m"), true).on_hover_text("Abrir en el editor").clicked() {
                 open = Some((Folder::Scripts, n.clone()));
             }
         }
         for n in &models {
-            let text = RichText::new(format!("{n}.{}", Folder::Diagrams.extension())).monospace().color(pal.accent);
-            if ui.add(egui::Label::new(text).sense(egui::Sense::click())).on_hover_text("Abrir el modelo").clicked() {
+            if icons::row(ui, Icon::ModelFile, &format!("{n}.{}", Folder::Diagrams.extension()), true).on_hover_text("Abrir el modelo").clicked() {
                 open = Some((Folder::Diagrams, n.clone()));
             }
         }
         for n in &exports {
-            ui.label(RichText::new(format!("{n}.csv")).monospace().color(pal.text_dim));
+            icons::row(ui, Icon::DataFile, &format!("{n}.csv"), false);
         }
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            if ui.small_button("Nuevo script").clicked() {
+            if icons::wide(ui, Icon::NewScript, "Nuevo script", false).clicked() {
                 self.script.clear();
                 self.script_name = "sin_titulo".into();
                 self.page = Page::Editor;
                 self.top_tab = TopTab::Editor;
             }
-            if ui.small_button("Nuevo modelo").clicked() {
+            if icons::wide(ui, Icon::NewModel, "Nuevo modelo", false).clicked() {
                 self.dialog = Some(Dialog::ConfirmNewModel);
             }
         });

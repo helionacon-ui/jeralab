@@ -29,6 +29,13 @@ pub struct Palette {
     pub prompt: Color32,
     /// The triangle of «run» buttons.
     pub run: Color32,
+    /// Icons: their outline and their fills.
+    pub icon_line: Color32,
+    pub icon_dark: Color32,
+    pub icon_yellow: Color32,
+    pub icon_yellow_light: Color32,
+    pub icon_blue_light: Color32,
+    pub icon_green_light: Color32,
 }
 
 /// One palette: the app is always light, as such desktops are.
@@ -64,6 +71,12 @@ pub fn palette(_dark: bool) -> Palette {
         number: Color32::from_rgb(0x10, 0x10, 0x10),
         prompt: Color32::from_rgb(0x30, 0x30, 0x30),
         run: Color32::from_rgb(0x1e, 0x8e, 0x3e),
+        icon_line: Color32::from_rgb(0x2b, 0x33, 0x45),
+        icon_dark: Color32::from_rgb(0x24, 0x2c, 0x3d),
+        icon_yellow: Color32::from_rgb(0xf2, 0xb5, 0x3a),
+        icon_yellow_light: Color32::from_rgb(0xfb, 0xdc, 0x8c),
+        icon_blue_light: Color32::from_rgb(0xbf, 0xd2, 0xfa),
+        icon_green_light: Color32::from_rgb(0x9b, 0xe0, 0xa8),
     }
 }
 

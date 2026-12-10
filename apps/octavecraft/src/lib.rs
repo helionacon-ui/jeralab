@@ -177,6 +177,11 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, platform: Box<dyn Platform>, data_dir: PathBuf) -> Self {
+        Self::with_store(cc, platform, Store::new(data_dir))
+    }
+
+    pub fn with_store(cc: &eframe::CreationContext<'_>, platform: Box<dyn Platform>, store: Store) -> Self {
+        let data_dir = store.root.clone();
         let saved: Saved = cc.storage.and_then(|s| eframe::get_value(s, SAVE_KEY)).unwrap_or_default();
         let diagram = saved
             .diagram
@@ -216,7 +221,7 @@ impl App {
             compact: false,
             typing: Typing::Prompt,
             status: None,
-            store: Store::new(data_dir),
+            store,
             dialog: None,
             platform,
             keyboard_shown: false,
@@ -590,7 +595,7 @@ FUNCIONES
 help en la ventana de comandos lista todas: tf, zpk, ss, c2d, feedback, step, lsim, bode, margin, nyquist, rlocus, pzmap, place, lqr, laplace, ztrans, ode45, eig, roots, plot, subplot…
 
 ARCHIVOS
-En la carpeta de la app (Android/data/…/files): scripts (.m), modelos (.ocd.json) y resultados (.csv).";
+Los scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en Documentos/OctaveCraft (carpetas scripts, diagramas y exportados): los ves con la app «Archivos» y desde el PC. Si copias ahí un .m hecho en otro sitio y no aparece, da permiso a la app: Ajustes → Aplicaciones → Acceso especial → Acceso a todos los archivos → OctaveCraft. save, load y csvread usan la carpeta Documentos/OctaveCraft.";
 
 /// Insets in points from the content rect the system bars leave (pixels).
 fn insets(rect: [i32; 4], screen_px: [f32; 2], ppp: f32) -> [f32; 4] {
@@ -691,10 +696,18 @@ mod android {
         android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("OctaveCraft"));
         // Shared storage the user can reach over USB, else the private folder.
         let data_dir = app.external_data_path().or_else(|| app.internal_data_path()).unwrap_or_else(|| std::path::PathBuf::from("."));
+        // Documents/OctaveCraft on the shared storage, found from the app's own folder there
+        // (<storage>/Android/data/<package>/files).
+        let documents =
+            data_dir.ancestors().find(|p| p.file_name().is_some_and(|n| n == "Android")).and_then(|p| p.parent()).map(|p| p.join("Documents"));
+        let store = match documents {
+            Some(d) => super::files::Store::in_documents(&d, data_dir),
+            None => super::files::Store::new(data_dir),
+        };
         let settings = app.internal_data_path().map(|d| d.join("settings.ron"));
         let options = eframe::NativeOptions { android_app: Some(app.clone()), persistence_path: settings, ..Default::default() };
         let result =
-            eframe::run_native(super::APP_ID, options, Box::new(move |cc| Ok(Box::new(super::App::new(cc, Box::new(Activity(app)), data_dir)))));
+            eframe::run_native(super::APP_ID, options, Box::new(move |cc| Ok(Box::new(super::App::with_store(cc, Box::new(Activity(app)), store)))));
         if let Err(e) = result {
             log::error!("OctaveCraft stopped: {e}");
         }
