@@ -34,6 +34,10 @@ Cada cambio en `main` publica el APK en la pre-release
 `octavecraft-…-android-aarch64.apk` y ábrelo (Android pedirá permitir instalar desde el navegador
 o el gestor de archivos).
 
+Si el repositorio tiene los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`, el
+APK se firma siempre con la misma clave y cada versión se instala encima de la anterior; sin
+ellos se firma con una clave de depuración nueva y hay que desinstalar antes.
+
 Los archivos se guardan en `Android/data/io.github.helionacon.octavecraft/files/`
 (`diagramas/*.ocd.json`, `scripts/*.m`, `exportados/*.csv`); desde el PC por USB se pueden copiar
 ahí scripts `.m`.

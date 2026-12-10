@@ -15,7 +15,9 @@ android {
         // Android 8 and later; the Galaxy A54 and the Tab S9 FE run Android 13 or later.
         minSdk = 26
         targetSdk = 35
-        versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
+        // Every CI build gets a higher number (the run number), so Android installs it as an update.
+        val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toIntOrNull() ?: 0
+        versionCode = (versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]) * 10_000 + build % 10_000
         versionName = appVersion
     }
 
@@ -26,9 +28,12 @@ android {
             val store = System.getenv("ANDROID_KEYSTORE_FILE")
             if (store != null && file(store).exists()) {
                 storeFile = file(store)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                val password = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                storePassword = password
+                // Alias and key password are optional: by default the key is "octavecraft" and
+                // shares the keystore's password.
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "octavecraft"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: password
             } else {
                 initWith(getByName("debug"))
             }
