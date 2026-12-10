@@ -101,7 +101,10 @@ fn bounds(axes: &Axes) -> ((f64, f64), (f64, f64)) {
 fn color_for(s: &octavecraft_engine::mlang::Series, k: usize, dark: bool) -> Color32 {
     let pal = theme::palette(dark);
     if s.guide {
-        return pal.axis.gamma_multiply(0.7);
+        return pal.axis.gamma_multiply(0.45);
+    }
+    if let Some([r, g, b]) = s.rgb {
+        return Color32::from_rgb(r, g, b);
     }
     s.color.and_then(|ch| theme::letter_color(ch, dark)).unwrap_or(pal.series[k % pal.series.len()])
 }
@@ -277,7 +280,7 @@ pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes) {
         if !s.guide {
             data_k += 1;
         }
-        let width = if s.guide { 1.0 } else { 2.2 };
+        let width = if s.guide { 1.0 } else { s.width.map_or(1.8, |w| w.clamp(0.5, 8.0) * 1.2) };
         let stride = if s.marker.is_some() || s.style == LineStyle::Stem { 1 } else { (s.x.len() / (area.width() as usize * 2).max(1)).max(1) };
         let mut pts: Vec<Pos2> = Vec::with_capacity(s.x.len().min(4000));
         let mut segments: Vec<Vec<Pos2>> = Vec::new();

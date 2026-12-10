@@ -101,6 +101,45 @@ pub enum Func {
     Anon { params: Vec<String>, body: Box<Expr>, captured: BTreeMap<String, Value>, text: String },
 }
 
+/// The fields of a struct, in the order they were made (as `fieldnames` and the display show).
+#[derive(Clone, Debug, Default)]
+pub struct Fields(Vec<(String, Value)>);
+
+impl Fields {
+    pub fn new() -> Self {
+        Self(Vec::new())
+    }
+    pub fn get(&self, k: &str) -> Option<&Value> {
+        self.0.iter().find(|(n, _)| n == k).map(|(_, v)| v)
+    }
+    pub fn contains_key(&self, k: &str) -> bool {
+        self.0.iter().any(|(n, _)| n == k)
+    }
+    /// Sets a field, keeping its place if it exists.
+    pub fn insert(&mut self, k: String, v: Value) {
+        match self.0.iter_mut().find(|(n, _)| *n == k) {
+            Some(slot) => slot.1 = v,
+            None => self.0.push((k, v)),
+        }
+    }
+    pub fn remove(&mut self, k: &str) -> Option<Value> {
+        let i = self.0.iter().position(|(n, _)| n == k)?;
+        Some(self.0.remove(i).1)
+    }
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().map(|(n, _)| n)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.0.iter().map(|(n, v)| (n, v))
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// A cell array: any values, in a grid (column-major).
 #[derive(Clone, Debug)]
 pub struct Cell {
@@ -116,7 +155,7 @@ pub enum Value {
     Str(String),
     /// A linear system: transfer function, zero-pole-gain or state space.
     Sys(Box<Sys>),
-    Struct(Box<BTreeMap<String, Value>>),
+    Struct(Box<Fields>),
     Cell(Box<Cell>),
     Func(Rc<Func>),
     Sym(Rc<Sym>),
@@ -154,52 +193,15 @@ impl Value {
     }
 }
 
-fn fmt_num(v: f64) -> String {
-    if v.is_nan() {
-        "NaN".into()
-    } else if v.is_infinite() {
-        if v > 0.0 { "Inf".into() } else { "-Inf".into() }
-    } else if v == v.trunc() && v.abs() < 1e15 {
-        format!("{}", v as i64)
-    } else if v.abs() >= 1e5 || v.abs() < 1e-4 {
-        format!("{v:.4e}")
-    } else {
-        format!("{v:.4}")
-    }
-}
-
 impl fmt::Display for Matrix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.is_empty() {
-            return write!(f, "[](0x0)");
+            return write!(f, "[]({}x{})", self.rows, self.cols);
         }
         if self.is_scalar() {
-            return write!(f, "{}", fmt_num(self.data[0]));
+            return write!(f, "{}", super::display::scalar(self.data[0], false));
         }
-        // One format for the whole matrix: whole numbers if every element is one, else 4 decimals.
-        let all_int = self.data.iter().all(|v| !v.is_finite() || (v.fract() == 0.0 && v.abs() < 1e15));
-        let big = self.data.iter().any(|v| v.is_finite() && (v.abs() >= 1e5 || (v.abs() < 1e-4 && *v != 0.0)));
-        let cells: Vec<String> = self
-            .data
-            .iter()
-            .map(|&v| {
-                if all_int || !v.is_finite() {
-                    fmt_num(v)
-                } else if big {
-                    format!("{v:.4e}")
-                } else {
-                    format!("{v:.4}")
-                }
-            })
-            .collect();
-        let w = cells.iter().map(String::len).max().unwrap_or(1);
-        for r in 0..self.rows {
-            writeln!(f)?;
-            for c in 0..self.cols {
-                write!(f, "  {:>w$}", cells[c * self.rows + r])?;
-            }
-        }
-        Ok(())
+        write!(f, "{}", super::display::matrix_rows(self, false).join("\n"))
     }
 }
 

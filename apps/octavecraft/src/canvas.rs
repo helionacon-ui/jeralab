@@ -5,10 +5,10 @@
 //! * or tap an output port, then tap the block or input to link to — easier on a phone;
 //! * tap a block to select it and edit its parameters.
 
-use egui::epaint::CubicBezierShape;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 use octavecraft_engine::diagram::{Block, Diagram, Kind, Port};
 use octavecraft_engine::mlang::Interp;
+use octavecraft_engine::sim::SimResult;
 
 use crate::theme;
 
@@ -46,12 +46,20 @@ impl Default for Canvas {
     }
 }
 
-/// What to highlight while painting.
+/// What to highlight while painting, and the last simulation (scopes show their trace).
 #[derive(Clone, Copy)]
-struct Marks {
+struct Marks<'a> {
     selected: Option<u32>,
     error_block: Option<u32>,
     pointer: Option<Pos2>,
+    sim: Option<&'a SimResult>,
+}
+
+/// What a frame of the editor produced: a status message, and a block that was tapped (to open
+/// its parameters or, for a scope, its window).
+pub struct CanvasOut {
+    pub message: Option<String>,
+    pub opened: Option<u32>,
 }
 
 const W: f32 = 120.0;
@@ -191,10 +199,18 @@ impl Canvas {
     }
 
     /// Draws the diagram and handles touch. Returns a status message when a link was made or refused.
-    pub fn ui(&mut self, ui: &mut egui::Ui, d: &mut Diagram, selected: &mut Option<u32>, error_block: Option<u32>) -> Option<String> {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &mut Diagram,
+        selected: &mut Option<u32>,
+        error_block: Option<u32>,
+        sim: Option<&SimResult>,
+    ) -> CanvasOut {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let pal = theme::palette(ui.visuals().dark_mode);
         let mut message = None;
+        let mut opened = None;
         if self.fit_next {
             self.fit(d, rect.size());
             self.fit_next = false;
@@ -312,6 +328,7 @@ impl Canvas {
                         }
                     } else {
                         *selected = Some(id);
+                        opened = Some(id);
                     }
                 }
                 Hit::Nothing => {
@@ -321,8 +338,8 @@ impl Canvas {
             }
         }
 
-        self.paint(ui, rect, d, Marks { selected: *selected, error_block, pointer }, &pal);
-        message
+        self.paint(ui, rect, d, Marks { selected: *selected, error_block, pointer, sim }, &pal);
+        CanvasOut { message, opened }
     }
 
     fn link(&mut self, d: &mut Diagram, from: Port, to: Port) -> String {
@@ -339,8 +356,8 @@ impl Canvas {
         }
     }
 
-    fn paint(&self, ui: &egui::Ui, rect: Rect, d: &Diagram, marks: Marks, pal: &theme::Palette) {
-        let Marks { selected, error_block, pointer } = marks;
+    fn paint(&self, ui: &egui::Ui, rect: Rect, d: &Diagram, marks: Marks<'_>, pal: &theme::Palette) {
+        let Marks { selected, error_block, pointer, sim } = marks;
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, pal.canvas);
         // Dot grid.
@@ -370,10 +387,14 @@ impl Canvas {
                 let low = block_rect(a).bottom().max(block_rect(b).bottom()) + 34.0;
                 let pts = [from, from + vec2(22.0, 0.0), pos2(from.x + 22.0, low), pos2(to.x - 22.0, low), pos2(to.x - 22.0, to.y), to];
                 let pts: Vec<Pos2> = pts.iter().map(|p| s(*p)).collect();
-                painter.add(Shape::line(pts.clone(), Stroke::new(2.0, color)));
+                painter.add(Shape::line(pts.clone(), Stroke::new(1.5, color)));
                 arrow(&painter, pts[pts.len() - 1], color, z);
             } else {
                 wire(&painter, s(from), s(to), color, z);
+            }
+            // A dot where a signal branches off to several inputs.
+            if d.links.iter().filter(|o| o.from == l.from).count() > 1 {
+                painter.circle_filled(s(from + vec2(12.0, 0.0)), 3.0 * z.max(0.7), color);
             }
         }
         // A link being dragged, or waiting for its second tap.
@@ -399,9 +420,11 @@ impl Canvas {
             } else {
                 pal.block_border
             };
-            let width = if is_sel || is_err { 2.5 } else { 1.3 };
-            let radius = 10.0 * z;
-            painter.rect_filled(r.translate(vec2(0.0, 2.0 * z)), radius, Color32::from_black_alpha(if ui.visuals().dark_mode { 60 } else { 18 }));
+            let width = if is_sel || is_err { 2.4 } else { 1.4 };
+            let radius = 1.5 * z;
+            if is_sel {
+                painter.rect_filled(r.expand(4.0), radius, pal.accent.gamma_multiply(0.12));
+            }
             if b.kind == Kind::Gain {
                 // A gain is drawn as the usual triangle.
                 let tri =
@@ -416,23 +439,28 @@ impl Canvas {
                 Align2::CENTER_TOP,
                 &b.name,
                 name_font.clone(),
-                if is_err { pal.error } else { pal.text_dim },
+                if is_err { pal.error } else { pal.text },
             );
+            if b.kind == Kind::Scope
+                && let Some(trace) = sim.and_then(|res| res.scopes.iter().find(|t| t.block == b.id).map(|t| (res, t)))
+            {
+                scope_trace(&painter, r, trace.0, trace.1, pal, z);
+            }
 
-            // Ports: a hollow circle for inputs (filled once linked), a filled arrow tip for outputs.
+            // Ports: an open arrowhead into the block for each input (red until it is linked) and
+            // one out of it for the output.
             for k in 0..b.inputs() {
                 let p = s(input_pos(b, k));
                 let linked = d.source_of(Port { block: b.id, port: k }).is_some();
-                painter.circle(
-                    p,
-                    6.0 * z.max(0.7),
-                    if linked { pal.link } else { pal.block },
-                    Stroke::new(1.8, if linked { pal.link } else { pal.error }),
-                );
+                if !linked {
+                    let h = 6.0 * z.max(0.7);
+                    let col = pal.error;
+                    painter.add(Shape::line(vec![p + vec2(-h * 1.6, -h), p + vec2(-2.0, 0.0), p + vec2(-h * 1.6, h)], Stroke::new(1.6, col)));
+                }
                 if b.kind == Kind::Sum {
                     let sign = b.signs().get(k).copied().unwrap_or(1.0);
                     painter.text(
-                        p + vec2(10.0 * z, 0.0),
+                        p + vec2(8.0 * z, 0.0),
                         Align2::LEFT_CENTER,
                         if sign < 0.0 { "−" } else { "+" },
                         FontId::proportional(14.0 * z),
@@ -443,11 +471,15 @@ impl Canvas {
             if b.kind.outputs() > 0 {
                 let p = s(output_pos(b));
                 let pending = self.pending == Some(Port { block: b.id, port: 0 });
-                let r = 7.0 * z.max(0.7);
+                let h = 6.0 * z.max(0.7);
+                let used = d.links.iter().any(|l| l.from.block == b.id);
                 if pending {
-                    painter.circle_stroke(p, r + 6.0, Stroke::new(2.0, pal.accent));
+                    painter.circle_stroke(p + vec2(h, 0.0), h + 7.0, Stroke::new(2.0, pal.accent));
                 }
-                painter.add(Shape::convex_polygon(vec![p + vec2(-r, -r), p + vec2(r, 0.0), p + vec2(-r, r)], pal.accent, Stroke::NONE));
+                if !used || pending {
+                    let col = if pending { pal.accent } else { pal.link };
+                    painter.add(Shape::line(vec![p + vec2(2.0, -h), p + vec2(2.0 + h * 1.6, 0.0), p + vec2(2.0, h)], Stroke::new(1.6, col)));
+                }
             }
         }
 
@@ -455,7 +487,7 @@ impl Canvas {
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
-                "Añade bloques desde «Bloques», o abre un ejemplo",
+                "Arrastra aquí bloques desde la biblioteca, o abre un ejemplo",
                 FontId::proportional(17.0),
                 pal.text_dim,
             );
@@ -481,8 +513,8 @@ impl Canvas {
             }
             Kind::Scope => {
                 let screen = Rect::from_center_size(c, vec2(r.width() * 0.62, r.height() * 0.5).min(vec2(80.0 * z, 40.0 * z)));
-                painter.rect_filled(screen, 4.0 * z, pal.plot_bg);
-                painter.rect_stroke(screen, 4.0 * z, Stroke::new(1.2, pal.block_border), StrokeKind::Inside);
+                painter.rect_filled(screen, 0.0, pal.plot_bg);
+                painter.rect_stroke(screen, 0.0, Stroke::new(1.2, pal.block_border), StrokeKind::Inside);
                 let pts: Vec<Pos2> = (0..=24)
                     .map(|k| {
                         let f = k as f32 / 24.0;
@@ -583,18 +615,65 @@ impl Canvas {
     }
 }
 
+/// A signal line with right angles: out of the source, across, and into the input.
+/// A kind of block as it looks in a model, small: for the library.
+pub fn kind_symbol(painter: &egui::Painter, kind: Kind, r: Rect) {
+    let pal = theme::palette(false);
+    let mut d = Diagram::default();
+    let id = d.add(kind, [0.0, 0.0]);
+    let Some(b) = d.block(id) else { return };
+    let canvas = Canvas { zoom: (r.height() / 50.0).clamp(0.4, 1.0), ..Default::default() };
+    painter.rect_filled(r, 0.0, pal.block);
+    painter.rect_stroke(r, 0.0, Stroke::new(1.0, pal.block_border), StrokeKind::Inside);
+    canvas.symbol(&painter.with_clip_rect(r.intersect(painter.clip_rect())), b, r, &FontId::proportional(13.0 * canvas.zoom), &pal);
+}
+
 fn wire(painter: &egui::Painter, a: Pos2, b: Pos2, color: Color32, zoom: f32) {
-    let dx = ((b.x - a.x).abs() * 0.5).max(40.0 * zoom);
-    let shape =
-        CubicBezierShape::from_points_stroke([a, a + vec2(dx, 0.0), b - vec2(dx, 0.0), b], false, Color32::TRANSPARENT, Stroke::new(2.0, color));
-    painter.add(shape);
+    let mid = a.x + ((b.x - a.x) * 0.5).max(12.0 * zoom);
+    let pts = if (a.y - b.y).abs() < 0.5 { vec![a, b] } else { vec![a, pos2(mid, a.y), pos2(mid, b.y), b] };
+    painter.add(Shape::line(pts, Stroke::new(1.5, color)));
     arrow(painter, b, color, zoom);
+}
+
+/// What a scope recorded, drawn small on its screen.
+fn scope_trace(painter: &egui::Painter, r: Rect, res: &SimResult, trace: &octavecraft_engine::sim::ScopeTrace, pal: &theme::Palette, z: f32) {
+    let screen = Rect::from_center_size(r.center(), vec2(r.width() * 0.62, r.height() * 0.5).min(vec2(80.0 * z, 40.0 * z))).shrink(2.0);
+    painter.rect_filled(screen, 0.0, pal.plot_bg);
+    let (t0, t1) = (res.t.first().copied().unwrap_or(0.0), res.t.last().copied().unwrap_or(1.0));
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for sig in &trace.signals {
+        for v in sig {
+            lo = lo.min(*v);
+            hi = hi.max(*v);
+        }
+    }
+    if !lo.is_finite() || t1 <= t0 {
+        return;
+    }
+    if hi - lo < 1e-12 {
+        lo -= 0.5;
+        hi += 0.5;
+    }
+    for (k, sig) in trace.signals.iter().enumerate() {
+        let stride = (sig.len() / 80).max(1);
+        let pts: Vec<Pos2> = sig
+            .iter()
+            .zip(&res.t)
+            .step_by(stride)
+            .map(|(y, t)| {
+                pos2(
+                    screen.left() + ((t - t0) / (t1 - t0)) as f32 * screen.width(),
+                    screen.bottom() - ((y - lo) / (hi - lo)) as f32 * screen.height(),
+                )
+            })
+            .collect();
+        painter.add(Shape::line(pts, Stroke::new(1.3, pal.series[k % pal.series.len()])));
+    }
 }
 
 /// An arrowhead pointing right, its tip at the input port.
 fn arrow(painter: &egui::Painter, tip: Pos2, color: Color32, zoom: f32) {
-    let s = 6.0 * zoom.max(0.7);
-    let tip = tip - vec2(5.0 * zoom.max(0.7), 0.0);
+    let s = 4.5 * zoom.max(0.7);
     painter.add(Shape::convex_polygon(vec![tip + vec2(-s * 1.6, -s), tip, tip + vec2(-s * 1.6, s)], color, Stroke::NONE));
 }
 

@@ -341,7 +341,7 @@ fn symbolic_calculus_and_algebra() {
     assert!(out.contains("I =\n\n  1\n"), "{out}");
     assert!(out.contains("2/(s + 1) - 1/(s + 2)"), "{out}");
     assert!(out.contains("(s + 1)") && out.contains("(s + 2)") && out.contains("(s + 3)"), "{out}");
-    assert!(out.contains("1  2  1"), "{out}");
+    assert!(out.contains("1   2   1"), "{out}");
 }
 
 #[test]

@@ -590,12 +590,12 @@ fn matrix_block(name: &str, m: &Matrix, row_prefix: char, col_prefix: char) -> S
 
 impl fmt::Display for Sys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f)?;
-        match &self.data {
+        writeln!(f, " ")?;
+        let tail = match &self.data {
             Data::Tf { num, den } => {
                 write!(f, "{}", fraction(&poly_text(num, self.var), &poly_text(den, self.var)))?;
-                writeln!(f)?;
-                writeln!(f, "Función de transferencia {}.", if self.is_discrete() { "discreta" } else { "continua" })?;
+                writeln!(f, " ")?;
+                format!("{}-time transfer function.", if self.is_discrete() { "Discrete" } else { "Continuous" })
             }
             Data::Zpk { z, p, k } => {
                 let zt = factors_text(z, self.var);
@@ -604,27 +604,27 @@ impl fmt::Display for Sys {
                 let num = if num.is_empty() { "1".into() } else { num };
                 let den = factors_text(p, self.var);
                 write!(f, "{}", fraction(&num, if den.is_empty() { "1" } else { &den }))?;
-                writeln!(f)?;
-                writeln!(f, "Modelo cero-polo-ganancia {}.", if self.is_discrete() { "discreto" } else { "continuo" })?;
+                writeln!(f, " ")?;
+                format!("{}-time zero/pole/gain model.", if self.is_discrete() { "Discrete" } else { "Continuous" })
             }
             Data::Ss { a, b, c, d } => {
                 write!(f, "{}", matrix_block("A", a, 'x', 'x'))?;
                 write!(f, "{}", matrix_block("B", b, 'x', 'u'))?;
                 write!(f, "{}", matrix_block("C", c, 'y', 'x'))?;
                 write!(f, "{}", matrix_block("D", d, 'y', 'u'))?;
-                writeln!(f, "Modelo en espacio de estados {}.", if self.is_discrete() { "discreto" } else { "continuo" })?;
+                format!("{}-time state-space model.", if self.is_discrete() { "Discrete" } else { "Continuous" })
             }
-        }
+        };
         if self.delay != 0.0 {
-            writeln!(f, "Retardo a la entrada: {} s", num_text(self.delay))?;
+            writeln!(f, "Input delay: {} seconds", num_text(self.delay))?;
         }
         if self.is_discrete() {
             if self.ts > 0.0 {
-                writeln!(f, "Periodo de muestreo: {} s", num_text(self.ts))?;
+                writeln!(f, "Sample time: {} seconds", num_text(self.ts))?;
             } else {
-                writeln!(f, "Periodo de muestreo: sin especificar")?;
+                writeln!(f, "Sample time: unspecified")?;
             }
         }
-        Ok(())
+        writeln!(f, "{tail}")
     }
 }

@@ -7,7 +7,7 @@ use super::builtins;
 use super::complex::{self, C, CMatrix, c};
 use super::lexer::lex;
 use super::parser::{Access, Expr, FuncDef, LValue, Parser, Stmt};
-use super::value::{Cell, Func, Matrix, Value};
+use super::value::{Cell, Fields, Func, Matrix, Value};
 
 /// One line drawn by `plot` and its relatives.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +26,10 @@ pub struct Series {
     pub style: LineStyle,
     /// A thinner, greyer line: grids and asymptotes drawn by `sgrid`, `zgrid`, `rlocus`.
     pub guide: bool,
+    /// An exact colour (`'Color', [r g b]`, each 0…1), over the letter and the default cycle.
+    pub rgb: Option<[u8; 3]>,
+    /// `'LineWidth'` in points.
+    pub width: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
@@ -38,7 +42,19 @@ pub enum LineStyle {
 
 impl Series {
     pub fn line(x: Vec<f64>, y: Vec<f64>) -> Self {
-        Self { x, y, label: None, color: None, dashed: false, marker: None, line: true, style: LineStyle::Plain, guide: false }
+        Self {
+            x,
+            y,
+            label: None,
+            color: None,
+            dashed: false,
+            marker: None,
+            line: true,
+            style: LineStyle::Plain,
+            guide: false,
+            rgb: None,
+            width: None,
+        }
     }
 }
 
@@ -347,7 +363,7 @@ impl Interp {
                             _ => e,
                         };
                         if let Some(v) = var {
-                            let mut fields = BTreeMap::new();
+                            let mut fields = Fields::new();
                             fields.insert("message".to_string(), Value::Str(e.clone()));
                             fields.insert("identifier".to_string(), Value::Str(String::new()));
                             self.vars.insert(v.clone(), Value::Struct(Box::new(fields)));
@@ -379,38 +395,8 @@ impl Interp {
     }
 
     pub(crate) fn show(&mut self, name: &str, v: &Value) {
-        let text = match v {
-            Value::Num(m) if m.is_scalar() || m.is_empty() => format!("{name} = {}\n", self.fmt_matrix(m)),
-            Value::Num(m) => format!("{name} ={}\n\n", self.fmt_matrix(m)),
-            Value::Cplx(m) if m.is_scalar() => format!("{name} = {m}\n"),
-            Value::Cplx(m) => format!("{name} ={m}\n\n"),
-            Value::Str(s) => format!("{name} = {s}\n"),
-            Value::Sys(s) => format!("{name} =\n{s}\n"),
-            Value::Struct(_) => format!("{name} =\n\n  struct with fields:\n\n{v}\n"),
-            Value::Cell(_) => format!("{name} =\n{v}\n"),
-            Value::Func(_) => format!("{name} =\n\n    {v}\n\n"),
-            Value::Sym(s) => format!("{name} =\n\n  {s}\n\n"),
-        };
+        let text = super::display::show(name, v, self.long_format);
         self.out.push_str(&text);
-    }
-
-    fn fmt_matrix(&self, m: &Matrix) -> String {
-        if !self.long_format {
-            return format!("{m}");
-        }
-        if m.is_scalar() {
-            return format!("{:.15}", m.data[0]).trim_end_matches('0').trim_end_matches('.').to_string();
-        }
-        let cells: Vec<String> = m.data.iter().map(|v| format!("{v:.15}")).collect();
-        let w = cells.iter().map(String::len).max().unwrap_or(1);
-        let mut s = String::new();
-        for r in 0..m.rows {
-            s.push('\n');
-            for col in 0..m.cols {
-                s.push_str(&format!("  {:>w$}", cells[col * m.rows + r]));
-            }
-        }
-        s
     }
 
     fn assign(&mut self, targets: &[LValue], e: &Expr, print: bool) -> R<()> {
@@ -479,8 +465,8 @@ impl Interp {
             Access::Field(f) => {
                 let mut fields = match base {
                     Some(Value::Struct(m)) => *m,
-                    None => BTreeMap::new(),
-                    Some(Value::Num(m)) if m.is_empty() => BTreeMap::new(),
+                    None => Fields::new(),
+                    Some(Value::Num(m)) if m.is_empty() => Fields::new(),
                     Some(other) => return Err(format!("can't set a field on a {}", other.type_name())),
                 };
                 let inner = fields.remove(f);

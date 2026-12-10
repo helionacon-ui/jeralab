@@ -3,12 +3,12 @@
 Diagramas de bloques, simulación y scripts de matrices **en Android** (probado para Galaxy A54 y
 Galaxy Tab S9 FE), escrito en Rust con egui. No necesita conexión ni permisos.
 
-| Página | Qué hace |
+| Parte | Qué hace |
 |---|---|
-| **Diagrama** | Editor táctil de bloques: fuentes (constante, escalón, rampa, seno, pulsos, reloj), ganancia, suma, producto, función f(u), integrador, derivada, función de transferencia, PID, retardo, **sistema LTI** (cualquier `tf`/`zpk`/`ss` del espacio de trabajo), saturación, **retenedor de orden cero, retardo unitario 1/z y función de transferencia en z**, y osciloscopio. ▶ Simular usa Runge–Kutta 4 de paso fijo; los bloques discretos actúan cada Ts. |
-| **Script** | Editor de scripts `.m` con funciones (`function … end`), `@(x)`, structs, celdas, complejos, `switch`, `try`. |
-| **Consola** | Una orden cada vez, con historial y lista de variables. |
-| **Gráficas** | Figuras con `subplot`, escalas logarítmicas, marcadores, `stem`/`stairs`, leyendas; arrastrar, pellizcar, doble toque. |
+| **Modelo** | Editor táctil de bloques con biblioteca; al tocar un bloque se abren sus parámetros con la señal que genera (o su respuesta al escalón) y sus valores; al tocar un osciloscopio se abre su gráfica. Bloques: fuentes (constante, escalón, rampa, seno, pulsos, reloj), ganancia, suma, producto, función f(u), integrador, derivada, función de transferencia, PID, retardo, **sistema LTI** (cualquier `tf`/`zpk`/`ss` del espacio de trabajo), saturación, **retenedor de orden cero, retardo unitario 1/z y función de transferencia en z**, y osciloscopio. ▶ Simular usa Runge–Kutta 4 de paso fijo; los bloques discretos actúan cada Ts. |
+| **Editor** | Scripts `.m` con números de línea y colores, con funciones (`function … end`), `@(x)`, structs, celdas, complejos, `switch`, `try`. |
+| **Ventana de comandos** | Indicador `>>`, salida con el formato habitual (`x = 5`, matrices en columnas, `error: …`), historial, y al lado el espacio de trabajo (nombre, valor, clase) y la carpeta actual. |
+| **Gráficas** | Figuras con `subplot`, escalas logarítmicas, marcadores, `stem`/`stairs`, leyendas; arrastrar, pellizcar, doble toque. Cada figura y cada osciloscopio tiene su ventana (pestañas en el móvil) con ajustes: color, grosor y nombre de cada línea, límites y escala de los ejes, rejilla y títulos. |
 
 ### Funciones de control y de la carrera
 

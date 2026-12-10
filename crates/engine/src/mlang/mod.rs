@@ -6,6 +6,7 @@ pub mod builtins;
 pub mod builtins_ctrl;
 pub mod builtins_more;
 pub mod complex;
+pub mod display;
 pub mod interp;
 pub mod lexer;
 pub mod linalg;

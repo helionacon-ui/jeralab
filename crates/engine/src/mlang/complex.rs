@@ -359,16 +359,8 @@ pub fn fmt_c(v: C, decimals: usize) -> String {
 impl std::fmt::Display for CMatrix {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.is_scalar() {
-            return write!(f, "{}", fmt_c(self.data[0], 4));
+            return write!(f, "{}", super::display::complex_scalar(self.data[0], false));
         }
-        let cells: Vec<String> = self.data.iter().map(|&v| fmt_c(v, 4)).collect();
-        let w = cells.iter().map(String::len).max().unwrap_or(1);
-        for r in 0..self.rows {
-            writeln!(f)?;
-            for col in 0..self.cols {
-                write!(f, "  {:>w$}", cells[col * self.rows + r])?;
-            }
-        }
-        Ok(())
+        write!(f, "{}", super::display::cmatrix_rows(self, false).join("\n"))
     }
 }

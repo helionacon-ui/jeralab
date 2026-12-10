@@ -19,7 +19,7 @@
         android:hasCode="false"
         android:allowBackup="true"
         android:resizeableActivity="true"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@style/OctaveCraft">
         <activity
             android:name="android.app.NativeActivity"
             android:exported="true"

@@ -3,14 +3,13 @@
 //! SVD, matrix functions) and numerical methods (ODE solvers, root finding, minimisation,
 //! integration). Returns `None` for a name it doesn't know.
 
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use super::builtins::{arg_m, arg_s, arg_str, conv, cumulative, general, m1, nm, polyval, short};
 use super::complex::{C, CMatrix, c, fmt_c, polyval_c};
 use super::interp::{Axes, Figure, Interp, LineStyle, R, Series, b, cnum, concat, num};
 use super::linalg;
-use super::value::{Cell, Func, Matrix, Value};
+use super::value::{Cell, Fields, Func, Matrix, Value};
 
 pub const NAMES: &[&str] = &[
     "i",
@@ -262,6 +261,8 @@ pub fn plot_series(args: &[Value]) -> R<Vec<Series>> {
     let mut pending: Vec<Value> = Vec::new();
     let mut k = 0;
     let mut label: Option<String> = None;
+    let mut rgb: Option<[u8; 3]> = None;
+    let mut width: Option<f32> = None;
     let flush = |pending: &mut Vec<Value>, fmt: Option<&str>, out: &mut Vec<Series>| -> R<()> {
         if pending.is_empty() {
             return Ok(());
@@ -304,7 +305,7 @@ pub fn plot_series(args: &[Value]) -> R<Vec<Series>> {
             } else {
                 return Err(format!("plot: x has {} points but y has {}", x.len(), yv.len()));
             };
-            out.push(Series { x: xv, y: yv, label: None, color, dashed, marker, line, style: LineStyle::Plain, guide: false });
+            out.push(Series { color, dashed, marker, line, ..Series::line(xv, yv) });
         }
         Ok(())
     };
@@ -315,6 +316,33 @@ pub fn plot_series(args: &[Value]) -> R<Vec<Series>> {
                     && let Some(Value::Str(l)) = args.get(k + 1)
                 {
                     label = Some(l.clone());
+                }
+                if f.eq_ignore_ascii_case("linewidth")
+                    && let Some(Value::Num(m)) = args.get(k + 1)
+                    && !m.is_empty()
+                {
+                    width = Some(m.data[0] as f32);
+                }
+                if f.eq_ignore_ascii_case("color") {
+                    match args.get(k + 1) {
+                        Some(Value::Num(m)) if m.len() >= 3 => {
+                            let ch = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                            rgb = Some([ch(m.data[0]), ch(m.data[1]), ch(m.data[2])]);
+                        }
+                        Some(Value::Str(name)) => {
+                            rgb = match name.as_str() {
+                                "red" | "r" => Some([224, 27, 27]),
+                                "green" | "g" => Some([28, 163, 42]),
+                                "blue" | "b" => Some([27, 47, 224]),
+                                "black" | "k" => Some([16, 16, 16]),
+                                "cyan" | "c" => Some([16, 184, 200]),
+                                "magenta" | "m" => Some([200, 32, 200]),
+                                "yellow" | "y" => Some([216, 192, 0]),
+                                _ => None,
+                            };
+                        }
+                        _ => {}
+                    }
                 }
                 k += 2;
                 continue;
@@ -335,6 +363,14 @@ pub fn plot_series(args: &[Value]) -> R<Vec<Series>> {
     flush(&mut pending, None, &mut out)?;
     if let (Some(l), Some(last)) = (label, out.last_mut()) {
         last.label = Some(l);
+    }
+    for s in &mut out {
+        if rgb.is_some() {
+            s.rgb = rgb;
+        }
+        if width.is_some() {
+            s.width = width;
+        }
     }
     Ok(out)
 }
@@ -1175,22 +1211,13 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Optio
             }))),
             "hypot" => Ok(nm(super::interp::broadcast(&arg_m(args, 0, f)?, &arg_m(args, 1, f)?, f64::hypot, f)?)),
             "disp" | "display" => {
-                match args.first() {
-                    Some(Value::Str(s)) => it.out.push_str(&format!("{s}\n")),
-                    Some(Value::Num(m)) => {
-                        let s = format!("{m}");
-                        it.out.push_str(s.trim_start_matches('\n'));
-                        it.out.push('\n');
-                    }
-                    Some(v) => {
-                        let s = v.to_string();
-                        it.out.push_str(s.trim_start_matches('\n'));
-                        if !s.ends_with('\n') {
-                            it.out.push('\n');
-                        }
-                    }
-                    None => return Err("disp: needs an argument".into()),
-                }
+                let v = args.first().ok_or("disp: needs an argument")?;
+                let text = super::display::disp(v, it.long_format);
+                it.out.push_str(&text);
+                Ok(Vec::new())
+            }
+            "format" => {
+                it.long_format = matches!(arg_str(args, 0).as_deref(), Some("long" | "longg" | "long g"));
                 Ok(Vec::new())
             }
             "plot" | "stairs" | "stem" | "semilogx" | "semilogy" | "loglog" | "scatter" | "bar" | "area" => {
@@ -1391,7 +1418,7 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Optio
                 }))
             }
             "struct" => {
-                let mut fields = BTreeMap::new();
+                let mut fields = Fields::new();
                 let mut k = 0;
                 while k + 1 < args.len() {
                     let key = args[k].to_string();

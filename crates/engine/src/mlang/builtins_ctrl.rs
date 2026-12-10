@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use super::builtins::{arg_m, arg_s, arg_str, m1, nm};
 use super::complex::{C, CMatrix, c};
 use super::interp::{Figure, Interp, LineStyle, R, Series, num};
-use super::value::{Cell, Matrix, Value};
+use super::value::{Cell, Fields, Matrix, Value};
 use crate::control::design::{self, Method};
 use crate::control::freq;
 use crate::control::resp::{self, Input};
@@ -252,7 +252,7 @@ fn response_plot(it: &mut Interp, systems: &[Sys], input: &dyn Fn(&Sys) -> Input
             }
         }
         // The final value as a dashed guide, for a stable system's step response.
-        if title.starts_with("Respuesta al escalón") && s.is_siso() && s.is_stable().unwrap_or(false) {
+        if title.starts_with("Step Response") && s.is_siso() && s.is_stable().unwrap_or(false) {
             let fv = s.dcgain().unwrap_or(f64::NAN);
             if fv.is_finite() {
                 let mut g = Series::line(vec![0.0, te], vec![fv, fv]);
@@ -266,8 +266,8 @@ fn response_plot(it: &mut Interp, systems: &[Sys], input: &dyn Fn(&Sys) -> Input
     let ax = fig.axes_mut();
     ax.series.extend(series);
     ax.title = title.into();
-    ax.xlabel = "Tiempo (s)".into();
-    ax.ylabel = "Amplitud".into();
+    ax.xlabel = "Time (seconds)".into();
+    ax.ylabel = "Amplitude".into();
     ax.grid = true;
     Ok(())
 }
@@ -309,9 +309,9 @@ fn time_response(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<
     };
     if nout == 0 {
         let title = match name {
-            "impulse" => "Respuesta al impulso",
-            "initial" => "Respuesta a condiciones iniciales",
-            _ => "Respuesta al escalón",
+            "impulse" => "Impulse Response",
+            "initial" => "Response to Initial Conditions",
+            _ => "Step Response",
         };
         let t_end = tspec.as_ref().map(|m| m.data.last().copied().unwrap_or(10.0));
         return response_plot(it, &systems, &make, t_end, title).map(|_| Vec::new());
@@ -335,7 +335,7 @@ fn time_response(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<
 }
 
 fn stepinfo_struct(info: &resp::StepInfo) -> Value {
-    let mut m = BTreeMap::new();
+    let mut m = Fields::new();
     for (k, v) in [
         ("RiseTime", info.rise_time),
         ("SettlingTime", info.settling_time),
@@ -375,9 +375,9 @@ fn bode_plot(it: &mut Interp, systems: &[Sys], w: Option<&[f64]>, mag_only: bool
         ax.series = mags;
         ax.xlog = true;
         ax.grid = true;
-        ax.title = title.unwrap_or_else(|| "Diagrama de Bode".into());
-        ax.xlabel = "Frecuencia (rad/s)".into();
-        ax.ylabel = "Magnitud (dB)".into();
+        ax.title = title.unwrap_or_else(|| "Bode Diagram".into());
+        ax.xlabel = "Frequency (rad/s)".into();
+        ax.ylabel = "Magnitude (dB)".into();
         return Ok(());
     }
     fig.rows = 2;
@@ -389,8 +389,8 @@ fn bode_plot(it: &mut Interp, systems: &[Sys], w: Option<&[f64]>, mag_only: bool
         ax.series = mags;
         ax.xlog = true;
         ax.grid = true;
-        ax.title = title.unwrap_or_else(|| "Diagrama de Bode".into());
-        ax.ylabel = "Magnitud (dB)".into();
+        ax.title = title.unwrap_or_else(|| "Bode Diagram".into());
+        ax.ylabel = "Magnitude (dB)".into();
     }
     fig.current = 1;
     {
@@ -398,8 +398,8 @@ fn bode_plot(it: &mut Interp, systems: &[Sys], w: Option<&[f64]>, mag_only: bool
         ax.series = phases;
         ax.xlog = true;
         ax.grid = true;
-        ax.xlabel = "Frecuencia (rad/s)".into();
-        ax.ylabel = "Fase (grados)".into();
+        ax.xlabel = "Frequency (rad/s)".into();
+        ax.ylabel = "Phase (deg)".into();
     }
     Ok(())
 }
@@ -436,8 +436,8 @@ fn pz_plot(it: &mut Interp, s: &Sys, title: &str) -> R<()> {
         ax.series.push(marker_series(&z, 'o', 'r'));
     }
     ax.title = title.into();
-    ax.xlabel = "Eje real".into();
-    ax.ylabel = "Eje imaginario".into();
+    ax.xlabel = "Real Axis".into();
+    ax.ylabel = "Imaginary Axis".into();
     ax.grid = true;
     ax.equal = true;
     Ok(())
@@ -715,7 +715,7 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
                 let r = s.minreal(tol)?;
                 let removed = p0.saturating_sub(r.poles()?.len());
                 if removed > 0 {
-                    it.out.push_str(&format!("{removed} estado(s) eliminado(s).\n"));
+                    it.out.push_str(&format!("{removed} state{} removed.\n", if removed == 1 { "" } else { "s" }));
                 }
                 let _ = z0;
                 return Ok(vec![sysv(r)]);
@@ -754,7 +754,7 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
                 ]);
             }
             let mut out = String::from("\n");
-            out.push_str(&format!("  {:<26} {:>12} {:>14} {:>16}\n", "Polo", "Amortig.", "Frec. (rad/s)", "Cte. tiempo (s)"));
+            out.push_str(&format!("  {:<26} {:>12} {:>24} {:>24}\n", "Pole", "Damping", "Frequency (rad/seconds)", "Time Constant (seconds)"));
             for (p, wn, z) in rows {
                 let pt = if p.im == 0.0 { num_text(p.re) } else { super::complex::fmt_c(p, 2) };
                 let tau = if s.is_discrete() {
@@ -782,7 +782,7 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
             if nout >= 1 {
                 return Ok(vec![ccol(s.poles()?), ccol(s.zeros()?)]);
             }
-            pz_plot(it, &s, "Mapa de polos y ceros")?;
+            pz_plot(it, &s, "Pole-Zero Map")?;
             Ok(Vec::new())
         }
         "step" | "stepplot" | "impulse" | "impulseplot" | "initial" => {
@@ -836,9 +836,9 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
                 let fig = new_figure(it);
                 let ax = fig.axes_mut();
                 ax.series = series;
-                ax.title = "Respuesta a la entrada".into();
-                ax.xlabel = "Tiempo (s)".into();
-                ax.ylabel = "Amplitud".into();
+                ax.title = "Linear Simulation Results".into();
+                ax.xlabel = "Time (seconds)".into();
+                ax.ylabel = "Amplitude".into();
                 ax.grid = true;
                 return Ok(Vec::new());
             }
@@ -866,9 +866,9 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
                 let fig = new_figure(it);
                 let ax = fig.axes_mut();
                 ax.series = vec![sr];
-                ax.title = if name == "dstep" { "Respuesta al escalón (discreta)".into() } else { "Respuesta al impulso (discreta)".into() };
-                ax.xlabel = "Muestra k".into();
-                ax.ylabel = "Amplitud".into();
+                ax.title = if name == "dstep" { "Step Response".into() } else { "Impulse Response".into() };
+                ax.xlabel = "Samples".into();
+                ax.ylabel = "Amplitude".into();
                 ax.grid = true;
                 return Ok(Vec::new());
             }
@@ -922,7 +922,7 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
             };
             let m = freq::margin(&s)?;
             if name == "allmargin" {
-                let mut st = BTreeMap::new();
+                let mut st = Fields::new();
                 st.insert("GainMargin".to_string(), Value::scalar(m.gm));
                 st.insert("GMFrequency".to_string(), Value::scalar(m.wcg));
                 st.insert("PhaseMargin".to_string(), Value::scalar(m.pm));
@@ -942,7 +942,7 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
             }
             let gm_db = 20.0 * m.gm.log10();
             let title = format!(
-                "Gm = {} dB (en {} rad/s), Pm = {}° (en {} rad/s)",
+                "Gm = {} dB (at {} rad/s), Pm = {} deg (at {} rad/s)",
                 if gm_db.is_finite() { num_text((gm_db * 100.0).round() / 100.0) } else { "Inf".into() },
                 if m.wcg.is_nan() { "-".into() } else { num_text((m.wcg * 1000.0).round() / 1000.0) },
                 if m.pm.is_finite() { num_text((m.pm * 100.0).round() / 100.0) } else { "Inf".into() },
@@ -974,9 +974,9 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
                 crit.marker = Some('+');
                 crit.color = Some('r');
                 ax.series.push(crit);
-                ax.title = "Diagrama de Nichols".into();
-                ax.xlabel = "Fase (grados)".into();
-                ax.ylabel = "Magnitud (dB)".into();
+                ax.title = "Nichols Chart".into();
+                ax.xlabel = "Phase (deg)".into();
+                ax.ylabel = "Magnitude (dB)".into();
             } else {
                 // Clip far excursions (poles on the axis) so the plot stays readable.
                 let lim = h.iter().map(|v| v.abs()).filter(|v| v.is_finite()).fold(0.0f64, f64::max).min(1e3);
@@ -990,9 +990,9 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
                 crit.marker = Some('+');
                 crit.color = Some('r');
                 ax.series.push(crit);
-                ax.title = "Diagrama de Nyquist".into();
-                ax.xlabel = "Eje real".into();
-                ax.ylabel = "Eje imaginario".into();
+                ax.title = "Nyquist Diagram".into();
+                ax.xlabel = "Real Axis".into();
+                ax.ylabel = "Imaginary Axis".into();
                 ax.equal = true;
             }
             ax.grid = true;
@@ -1060,9 +1060,9 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
             if !z.is_empty() {
                 ax.series.push(marker_series(&z, 'o', 'r'));
             }
-            ax.title = "Lugar de las raíces".into();
-            ax.xlabel = "Eje real".into();
-            ax.ylabel = "Eje imaginario".into();
+            ax.title = "Root Locus".into();
+            ax.xlabel = "Real Axis".into();
+            ax.ylabel = "Imaginary Axis".into();
             ax.grid = true;
             ax.equal = true;
             Ok(Vec::new())
@@ -1099,7 +1099,7 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
             let n = if args.len() > 1 { arg_s(args, 1, f)? as usize } else { 1 };
             let (pn, pd) = design::pade(t, n);
             if nout == 0 {
-                bode_plot(it, &[Sys::tf(pn, pd, 0.0)?], None, false, Some(format!("Aproximación de Padé de orden {n}")))?;
+                bode_plot(it, &[Sys::tf(pn, pd, 0.0)?], None, false, Some(format!("Pade approximation of order {n}")))?;
                 return Ok(Vec::new());
             }
             Ok(vec![row(pn), row(pd)])
