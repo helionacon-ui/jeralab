@@ -430,6 +430,31 @@ impl Parser {
                 let print = self.end_of_statement()?;
                 return Ok(Stmt::Assign { targets: vec![LValue { name, path }], e, print, line });
             }
+            // `x += 2`, `x *= 3`, `k++`, `k--`
+            if ok
+                && path.is_empty()
+                && let Tok::Op(op) = *self.peek()
+                && matches!(op, "+" | "-" | "*" | "/" | "^")
+            {
+                if *self.peek_at(1) == Tok::Assign {
+                    self.next();
+                    self.next();
+                    let rhs = self.expr()?;
+                    let print = self.end_of_statement()?;
+                    let e = Expr::Binary(op, Box::new(Expr::Ident(name.clone())), Box::new(rhs));
+                    return Ok(Stmt::Assign { targets: vec![LValue { name, path }], e, print, line });
+                }
+                if matches!(op, "+" | "-")
+                    && *self.peek_at(1) == Tok::Op(op)
+                    && matches!(self.peek_at(2), Tok::Semi | Tok::Comma | Tok::Newline | Tok::Eof)
+                {
+                    self.next();
+                    self.next();
+                    self.end_of_statement()?;
+                    let e = Expr::Binary(op, Box::new(Expr::Ident(name.clone())), Box::new(Expr::Num(1.0)));
+                    return Ok(Stmt::Assign { targets: vec![LValue { name, path }], e, print: false, line });
+                }
+            }
             self.pos = save;
         }
         let e = self.expr()?;
@@ -452,7 +477,7 @@ impl Parser {
     fn args(&mut self, close: Tok) -> R<Vec<Expr>> {
         self.index_depth += 1;
         let result = self.args_inner(&close);
-        self.index_depth -= 1;
+        self.index_depth = self.index_depth.saturating_sub(1);
         result
     }
 
@@ -657,10 +682,7 @@ impl Parser {
                 Ok(Expr::Ident(name))
             }
             Tok::LParen => {
-                let saved = self.index_depth;
-                self.index_depth = 0;
                 let e = self.expr()?;
-                self.index_depth = saved;
                 self.expect(Tok::RParen, "')'")?;
                 Ok(e)
             }
@@ -672,8 +694,6 @@ impl Parser {
 
     /// The rows of `[…]` or `{…}` after the opening token.
     fn rows(&mut self, close: Tok) -> R<Vec<Vec<Expr>>> {
-        let saved = self.index_depth;
-        self.index_depth = 0;
         let mut rows: Vec<Vec<Expr>> = vec![Vec::new()];
         loop {
             match self.peek() {
@@ -689,7 +709,6 @@ impl Parser {
                     self.next();
                 }
                 Tok::Eof => {
-                    self.index_depth = saved;
                     return self.err(&format!("missing {}", describe(&close)));
                 }
                 _ => {
@@ -700,7 +719,6 @@ impl Parser {
                 }
             }
         }
-        self.index_depth = saved;
         rows.retain(|r| !r.is_empty());
         Ok(rows)
     }

@@ -376,3 +376,47 @@ fn lti_block_takes_a_system_from_the_workspace() {
     let y = &res.scopes[0].signals[0];
     assert!((y[y.len() - 1] - 2.0).abs() < 0.01);
 }
+
+#[test]
+fn compound_assignment_and_end_inside_brackets() {
+    let mut it = Interp::new();
+    it.run("k = 1; k += 4; k *= 2; k++; A = [1 2 3; 4 5 6]; b = A(2, [1 end]);").unwrap();
+    assert_eq!(num(&it, "k"), [11.0]);
+    let Value::Num(b) = &it.vars["b"] else { panic!("b is not numeric") };
+    assert_eq!(b.data, [4.0, 6.0]);
+}
+
+#[test]
+fn a_delay_inside_a_loop_is_approximated_and_said() {
+    let mut it = Interp::new();
+    it.run("s = tf('s'); T = feedback(exp(-0.5*s)/(s+1), 1); k = dcgain(T);").unwrap();
+    assert!((num(&it, "k")[0] - 0.5).abs() < 1e-6);
+    assert!(it.take_output().contains("warning"));
+}
+
+#[test]
+fn pid_builds_the_parallel_form() {
+    let mut it = Interp::new();
+    it.run("C = pid(2, 1, 0.5); [n, d] = tfdata(C, 'v'); r = routh([1 2 3 4 5]); [X, L] = care([0 1; -1 -2], [0; 1], eye(2), 1); h = norm(tf(1, [1 2 1]), inf);").unwrap();
+    let Value::Num(n) = &it.vars["n"] else { panic!("n is not numeric") };
+    assert_eq!(n.data, [0.5, 2.0, 1.0]);
+    let Value::Num(r) = &it.vars["r"] else { panic!("r is not numeric") };
+    assert!(r.get(3, 0) < 0.0, "the Routh table of an unstable polynomial changes sign");
+    assert!((num(&it, "h")[0] - 1.0).abs() < 1e-4);
+}
+
+#[test]
+fn saved_variables_come_back() {
+    let dir = std::env::temp_dir().join(format!("octavecraft-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut it = Interp::new();
+    it.data_dir = Some(dir.clone());
+    it.run("x = [1 2; 3 4.5]; name = 'hola'; save prueba; clear x name; load prueba").unwrap();
+    let Value::Num(x) = &it.vars["x"] else { panic!("x is not numeric") };
+    assert_eq!(x.data, [1.0, 3.0, 2.0, 4.5]);
+    assert!(matches!(&it.vars["name"], Value::Str(s) if s == "hola"));
+    // A file never leaves the folder, whatever its name says.
+    it.run("save ../fuera x").unwrap();
+    assert!(dir.join("fuera.mat").exists());
+    std::fs::remove_dir_all(&dir).ok();
+}

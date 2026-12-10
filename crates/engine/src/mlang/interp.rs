@@ -132,6 +132,10 @@ pub struct Interp {
     pub clear_screen: bool,
     /// `format long`: 15 significant digits.
     pub long_format: bool,
+    /// When `tic` was last called.
+    pub(crate) tic: Option<std::time::Instant>,
+    /// The folder `save`, `load` and `csvread` use; None where there are no files.
+    pub data_dir: Option<std::path::PathBuf>,
     steps: u64,
     depth: usize,
 }
@@ -189,6 +193,8 @@ impl Interp {
             rng: 0x2545_F491_4F6C_DD1D,
             clear_screen: false,
             long_format: false,
+            tic: None,
+            data_dir: None,
             steps: 0,
             depth: 0,
         }
@@ -254,7 +260,11 @@ impl Interp {
     fn block(&mut self, stmts: &[Stmt]) -> R<Flow> {
         for s in stmts {
             self.tick()?;
-            match self.stmt(s)? {
+            let flow = self.stmt(s);
+            for w in crate::control::take_warnings() {
+                self.out.push_str(&format!("warning: {w}\n"));
+            }
+            match flow? {
                 Flow::Next => {}
                 f => return Ok(f),
             }
@@ -467,6 +477,10 @@ impl Interp {
                     Some(Value::Struct(m)) => *m,
                     None => Fields::new(),
                     Some(Value::Num(m)) if m.is_empty() => Fields::new(),
+                    Some(Value::Sys(mut s)) if rest.is_empty() => {
+                        super::builtins_x::sys_set_field(&mut s, f, &rhs)?;
+                        return Ok(Value::Sys(s));
+                    }
                     Some(other) => return Err(format!("can't set a field on a {}", other.type_name())),
                 };
                 let inner = fields.remove(f);
@@ -748,6 +762,7 @@ impl Interp {
             Expr::Transpose(a, conj) => match self.eval(a, end_stack)? {
                 Value::Num(m) => Value::Num(m.transpose()),
                 Value::Cplx(m) => Value::Cplx(m.transpose(*conj)),
+                Value::Sys(s) if s.is_siso() => Value::Sys(s),
                 Value::Cell(cl) => {
                     let mut items = Vec::with_capacity(cl.items.len());
                     for r in 0..cl.rows {
@@ -1443,7 +1458,22 @@ pub(crate) fn index(m: &Matrix, idx: &[Index]) -> R<Matrix> {
             }
             Ok(out)
         }
-        _ => Err("only one or two indices are supported".into()),
+        _ => {
+            // Arrays have two dimensions here; a response array 1x1xN is kept as a vector, so
+            // `mag(1,1,k)` reads its k-th value, and trailing 1s or `:` are accepted.
+            let one = |i: &Index, size: usize| match i {
+                Index::All => size == 1,
+                Index::List(l, _) => l.len() == 1 && l[0] == 0,
+            };
+            let last = idx.len() - 1;
+            if idx[2..].iter().all(|i| one(i, 1)) {
+                return index(m, &idx[..2]);
+            }
+            if (m.rows == 1 || m.cols == 1) && idx[..last].iter().all(|i| one(i, 1)) {
+                return index(m, &idx[last..]);
+            }
+            Err("arrays with more than two dimensions aren't supported".into())
+        }
     }
 }
 

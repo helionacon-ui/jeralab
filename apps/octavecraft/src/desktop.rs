@@ -6,7 +6,7 @@ use octavecraft_engine::mlang::Value;
 
 use crate::files::Folder;
 use crate::icons::{self, Icon};
-use crate::{App, Dialog, EntryKind, Page, Ribbon, TopTab, theme};
+use crate::{App, Dialog, EntryKind, Page, Ribbon, TopTab, Typing, theme};
 
 /// A panel's title strip.
 pub(crate) fn header(ui: &mut egui::Ui, title: &str) {
@@ -50,6 +50,22 @@ impl App {
     /// command history on the right.
     pub(crate) fn desktop(&mut self, ui: &mut egui::Ui) {
         let pal = theme::palette(false);
+        if self.compact {
+            // The keyboard leaves little room: only the part being typed in, with its title.
+            let commands = self.top_tab == TopTab::None || self.typing == Typing::Prompt;
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| {
+                if commands {
+                    header(ui, "Ventana de comandos");
+                    white().show(ui, |ui| self.command_window(ui));
+                } else if self.top_tab == TopTab::Model {
+                    self.model_ui(ui, false);
+                } else {
+                    header(ui, &format!("Editor — {}.m", self.script_name));
+                    self.editor_ui(ui);
+                }
+            });
+            return;
+        }
         egui::Panel::top("toolbar").frame(egui::Frame::new().fill(pal.chrome)).show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").frame(plain(pal.chrome)).show(ui, |ui| self.status_bar(ui));
         egui::Panel::left("left").resizable(true).default_size(230.0).frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| {
@@ -75,13 +91,16 @@ impl App {
             return;
         }
         let h = ui.available_height();
-        egui::Panel::bottom("commands").resizable(true).default_size(h * 0.38).min_size(110.0).frame(egui::Frame::new().fill(Color32::WHITE)).show(
-            ui,
-            |ui| {
+        egui::Panel::bottom("commands")
+            .resizable(true)
+            .default_size(h * 0.38)
+            .min_size(110.0)
+            .max_size((h - 120.0).max(110.0))
+            .frame(egui::Frame::new().fill(Color32::WHITE))
+            .show(ui, |ui| {
                 header(ui, "Ventana de comandos");
                 white().show(ui, |ui| self.command_window(ui));
-            },
-        );
+            });
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| {
             egui::Frame::new().fill(pal.header).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -112,26 +131,29 @@ impl App {
     /// Phone: one page at a time, chosen from a bar at the bottom.
     pub(crate) fn phone(&mut self, ui: &mut egui::Ui) {
         let pal = theme::palette(false);
-        egui::Panel::bottom("nav").frame(plain(pal.chrome)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let pages = [
-                    (Page::Commands, Icon::Console, "Comandos"),
-                    (Page::Editor, Icon::Editor, "Editor"),
-                    (Page::Model, Icon::Blocks, "Modelo"),
-                    (Page::Plots, Icon::Chart, "Gráficas"),
-                    (Page::Workspace, Icon::Table, "Variables"),
-                    (Page::Files, Icon::Folder, "Archivos"),
-                ];
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let w = (ui.available_width() - 5.0 * 2.0) / pages.len() as f32;
-                for (page, icon, label) in pages {
-                    if icons::tall(ui, icon, label, egui::vec2(w, 48.0), self.page == page).clicked() {
-                        self.page = page;
+        // With the keyboard up the bars go, to leave the room to what is being typed.
+        if !self.compact {
+            egui::Panel::bottom("nav").frame(plain(pal.chrome)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let pages = [
+                        (Page::Commands, Icon::Console, "Comandos"),
+                        (Page::Editor, Icon::Editor, "Editor"),
+                        (Page::Model, Icon::Blocks, "Modelo"),
+                        (Page::Plots, Icon::Chart, "Gráficas"),
+                        (Page::Workspace, Icon::Table, "Variables"),
+                        (Page::Files, Icon::Folder, "Archivos"),
+                    ];
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let w = (ui.available_width() - 5.0 * 2.0) / pages.len() as f32;
+                    for (page, icon, label) in pages {
+                        if icons::tall(ui, icon, label, egui::vec2(w, 48.0), self.page == page).clicked() {
+                            self.page = page;
+                        }
                     }
-                }
+                });
             });
-        });
-        egui::Panel::bottom("status").frame(plain(pal.chrome)).show(ui, |ui| self.status_bar(ui));
+            egui::Panel::bottom("status").frame(plain(pal.chrome)).show(ui, |ui| self.status_bar(ui));
+        }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| match self.page {
             Page::Commands => {
                 header(ui, "Ventana de comandos");
@@ -393,6 +415,7 @@ impl App {
                 ui.label(RichText::new(">>").text_style(mono.clone()).color(pal.prompt));
                 let resp = ui.add(
                     egui::TextEdit::singleline(&mut self.input)
+                        .id(egui::Id::unique("prompt"))
                         .frame(egui::Frame::NONE)
                         .desired_width(f32::INFINITY)
                         .font(mono.clone())
@@ -404,6 +427,11 @@ impl App {
                     self.focus_prompt = false;
                 }
                 if resp.has_focus() {
+                    self.typing = Typing::Prompt;
+                    // The keyboard only stays up while the prompt is on screen.
+                    if !ui.is_rect_visible(resp.rect) {
+                        resp.scroll_to_me(Some(egui::Align::BOTTOM));
+                    }
                     if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
                         self.history_step(-1);
                     }

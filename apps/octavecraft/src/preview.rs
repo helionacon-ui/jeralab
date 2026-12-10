@@ -21,6 +21,33 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         octavecraft::APP_ID,
         options,
-        Box::new(move |cc| Ok(Box::new(octavecraft::App::new(cc, Box::new(octavecraft::NoPlatform), data)))),
+        Box::new(move |cc| Ok(Box::new(octavecraft::App::new(cc, Box::new(Bars { size, ppp: cc.egui_ctx.pixels_per_point() }), data)))),
     )
+}
+
+/// Pretends system bars and an on-screen keyboard: `OCTAVECRAFT_INSETS=top,bottom` in points,
+/// and the keyboard (300 points) while a text field has the focus if `OCTAVECRAFT_KEYBOARD` is set.
+struct Bars {
+    size: [f32; 2],
+    ppp: f32,
+}
+
+static KEYBOARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+impl octavecraft::Platform for Bars {
+    fn content_rect(&self) -> Option<[i32; 4]> {
+        let insets = std::env::var("OCTAVECRAFT_INSETS").ok()?;
+        let mut parts = insets.split(',').filter_map(|p| p.trim().parse::<f32>().ok());
+        let (top, mut bottom) = (parts.next().unwrap_or(0.0), parts.next().unwrap_or(0.0));
+        if KEYBOARD.load(std::sync::atomic::Ordering::Relaxed) {
+            bottom += 300.0;
+        }
+        let px = |v: f32| (v * self.ppp) as i32;
+        Some([0, px(top), px(self.size[0]), px(self.size[1] - bottom)])
+    }
+    fn soft_keyboard(&self, show: bool) {
+        if std::env::var_os("OCTAVECRAFT_KEYBOARD").is_some() {
+            KEYBOARD.store(show, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }

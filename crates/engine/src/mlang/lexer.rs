@@ -35,6 +35,8 @@ pub struct Token {
 const OPS: [&str; 24] =
     [".*", ".^", "./", ".\\", ".'", "==", "~=", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "\\", "^", "<", ">", "&", "|", "~", ":"];
 
+const RAW_COMMANDS: [&str; 12] = ["help", "doc", "which", "lookfor", "load", "save", "print", "type", "cd", "diary", "edit", "open"];
+
 fn ends_value(t: Option<&Tok>) -> bool {
     matches!(t, Some(Tok::Num(_) | Tok::Imag(_) | Tok::Str(_) | Tok::Ident(_) | Tok::RParen | Tok::RBracket | Tok::RBrace | Tok::Op("'" | ".'")))
 }
@@ -180,6 +182,32 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
                 "endif" | "endfor" | "endwhile" | "endfunction" | "endswitch" | "end_try_catch" | "endparfor" => "end".to_string(),
                 _ => word,
             };
+            // Command syntax with free text: `help step`, `load datos.mat`, `print -dpng a.png`.
+            let starts = matches!(out.last().map(|t| &t.tok), None | Some(Tok::Newline | Tok::Semi | Tok::Comma));
+            if starts && stack.is_empty() && RAW_COMMANDS.contains(&word.as_str()) && chars.get(i) == Some(&' ') {
+                let mut j = i;
+                while chars.get(j) == Some(&' ') {
+                    j += 1;
+                }
+                if chars.get(j).is_some_and(|ch| !matches!(ch, '=' | '(' | '\n' | ';' | ',')) {
+                    let mut end = j;
+                    while end < chars.len() && !matches!(chars[end], '\n' | ';') {
+                        end += 1;
+                    }
+                    let text: String = chars[j..end].iter().collect();
+                    out.push(Token { tok: Tok::Ident(word), line });
+                    out.push(Token { tok: Tok::LParen, line });
+                    for (k, w) in text.split_whitespace().enumerate() {
+                        if k > 0 {
+                            out.push(Token { tok: Tok::Comma, line });
+                        }
+                        out.push(Token { tok: Tok::Str(w.trim_matches('\'').to_string()), line });
+                    }
+                    out.push(Token { tok: Tok::RParen, line });
+                    i = end;
+                    continue;
+                }
+            }
             out.push(Token { tok: Tok::Ident(word), line });
             continue;
         }

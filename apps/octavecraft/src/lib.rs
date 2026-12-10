@@ -69,6 +69,13 @@ pub(crate) enum TopTab {
     Model,
 }
 
+/// The text the user last typed in: with the keyboard up, that part gets the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Typing {
+    Prompt,
+    Editor,
+}
+
 /// The tab of the ribbon that is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum Ribbon {
@@ -155,6 +162,10 @@ pub struct App {
     pub(crate) page: Page,
     pub(crate) top_tab: TopTab,
     pub(crate) ribbon: Ribbon,
+    /// The on-screen keyboard is up: only what is being typed in is shown, so it stays in view.
+    pub(crate) compact: bool,
+    /// Where the user last typed.
+    pub(crate) typing: Typing,
     pub(crate) status: Option<(String, bool)>,
     pub(crate) store: Store,
     pub(crate) dialog: Option<Dialog>,
@@ -172,8 +183,11 @@ impl App {
             .as_deref()
             .and_then(|j| Diagram::from_json(j).ok())
             .unwrap_or_else(|| diagram::examples().into_iter().nth(1).unwrap_or_default());
+        let mut interp = Interp::new();
+        // `save`, `load` and `csvread` work in the app's folder.
+        interp.data_dir = Some(data_dir.clone());
         Self {
-            interp: Interp::new(),
+            interp,
             console: Vec::new(),
             input: String::new(),
             history: saved.history,
@@ -199,6 +213,8 @@ impl App {
             page: saved.page,
             top_tab: saved.top_tab,
             ribbon: Ribbon::Home,
+            compact: false,
+            typing: Typing::Prompt,
             status: None,
             store: Store::new(data_dir),
             dialog: None,
@@ -618,6 +634,8 @@ impl eframe::App for App {
         let inner = egui::Rect::from_min_max(screen.min + Vec2::new(l, t), screen.max - Vec2::new(r, b));
         ui.painter().rect_filled(screen, 0.0, ui.visuals().panel_fill);
         let wide = inner.width() >= 900.0;
+        // A large inset at the bottom is the on-screen keyboard.
+        self.compact = b > 120.0;
         ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
             ui.set_clip_rect(inner);
             if wide {

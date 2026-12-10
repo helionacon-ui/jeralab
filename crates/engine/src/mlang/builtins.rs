@@ -169,14 +169,21 @@ const NAMES: &[&str] = &[
 pub fn exists(name: &str) -> bool {
     NAMES.contains(&name)
         || super::builtins_more::NAMES.contains(&name)
+        || super::builtins_x::NAMES.contains(&name)
         || super::builtins_ctrl::NAMES.contains(&name)
         || crate::sym::NAMES.contains(&name)
 }
 
 /// Every built-in name, sorted, for `help`.
 pub fn all_names() -> Vec<&'static str> {
-    let mut v: Vec<&'static str> =
-        NAMES.iter().chain(super::builtins_more::NAMES).chain(super::builtins_ctrl::NAMES).chain(crate::sym::NAMES).copied().collect();
+    let mut v: Vec<&'static str> = NAMES
+        .iter()
+        .chain(super::builtins_more::NAMES)
+        .chain(super::builtins_x::NAMES)
+        .chain(super::builtins_ctrl::NAMES)
+        .chain(crate::sym::NAMES)
+        .copied()
+        .collect();
     v.sort_unstable();
     v.dedup();
     v
@@ -466,6 +473,9 @@ pub(crate) fn rng_next(it: &mut Interp) -> f64 {
 }
 
 pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Value>> {
+    if let Some(r) = super::builtins_x::call(it, name, args, nout) {
+        return r;
+    }
     if let Some(r) = crate::sym::builtin(it, name, args, nout) {
         return r;
     }
@@ -906,10 +916,18 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             }
             Ok(Vec::new())
         }
-        "format" | "tic" => Ok(Vec::new()),
-        "toc" => {
-            it.out.push_str("toc: there is no wall clock in scripts yet\n");
+        "format" => Ok(Vec::new()),
+        "tic" => {
+            it.tic = Some(std::time::Instant::now());
             Ok(Vec::new())
+        }
+        "toc" => {
+            let dt = it.tic.map(|t| t.elapsed().as_secs_f64()).ok_or("toc: call tic first")?;
+            if nout == 0 {
+                it.out.push_str(&format!("Elapsed time is {dt:.6} seconds.\n"));
+                return Ok(Vec::new());
+            }
+            Ok(m1(dt))
         }
         "version" | "ver" => Ok(vec![Value::Str(format!("OctaveCraft {}", env!("CARGO_PKG_VERSION")))]),
         _ => Err(format!("'{name}' is not defined")),

@@ -182,8 +182,9 @@ impl App {
                     );
                 });
                 let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| ui.fonts_mut(|f| f.layout_job(job(text.as_str(), &font)));
-                ui.add(
+                let edit = ui.add(
                     egui::TextEdit::multiline(&mut self.script)
+                        .id(egui::Id::unique("script"))
                         .frame(egui::Frame::NONE)
                         .code_editor()
                         .margin(egui::Margin::symmetric(6, 2))
@@ -191,6 +192,9 @@ impl App {
                         .desired_rows(lines.max(12))
                         .layouter(&mut layouter),
                 );
+                if edit.has_focus() {
+                    self.typing = crate::Typing::Editor;
+                }
             });
         });
     }

@@ -309,9 +309,14 @@ impl Sys {
     /// Parallel connection a + b.
     pub fn add(a: &Sys, b: &Sys) -> R<Sys> {
         let ts = Self::join_ts(a, b)?;
-        if (a.delay != 0.0 || b.delay != 0.0) && a.delay != b.delay {
-            return Err("adding systems with different delays: approximate them first with pade(G, n)".into());
-        }
+        let (da, db);
+        let (a, b) = if a.delay != b.delay {
+            da = a.delay_approximated()?;
+            db = b.delay_approximated()?;
+            (&da, &db)
+        } else {
+            (a, b)
+        };
         let form = Self::join_form(a, b);
         let var = Self::var_of(a, b);
         let mut out = if form == Form::Ss && (!a.is_siso() || !b.is_siso()) {
@@ -358,11 +363,22 @@ impl Sys {
     }
 
     /// Closed loop of g with h in the feedback path; `sign` -1 for negative feedback.
+    /// The system with its delay replaced by a Padé approximation, noted as a warning.
+    pub fn delay_approximated(&self) -> R<Sys> {
+        if self.delay == 0.0 {
+            return Ok(self.clone());
+        }
+        let (n, d) = design::pade(self.delay, PADE_ORDER);
+        let mut plain = self.clone();
+        plain.delay = 0.0;
+        warn(format!("the delay of {} s was replaced by a Pade approximation of order {PADE_ORDER}", num_text(self.delay)));
+        Sys::mul(&plain, &Sys::tf(n, d, 0.0)?)
+    }
+
     pub fn feedback(g: &Sys, h: &Sys, sign: f64) -> R<Sys> {
         let ts = Self::join_ts(g, h)?;
-        if g.delay != 0.0 || h.delay != 0.0 {
-            return Err("feedback with a delay: approximate the delay first with pade(G, n)".into());
-        }
+        // A delay inside a loop has no rational closed form: use a Padé approximation of it.
+        let (g, h) = (&g.delay_approximated()?, &h.delay_approximated()?);
         let form = Self::join_form(g, h);
         let var = Self::var_of(g, h);
         let out = if form == Form::Ss && (!g.is_siso() || !h.is_siso()) {
@@ -586,6 +602,27 @@ fn matrix_block(name: &str, m: &Matrix, row_prefix: char, col_prefix: char) -> S
     }
     s.push('\n');
     s
+}
+
+/// The order of the Padé approximation used where a delay must become rational.
+pub const PADE_ORDER: usize = 6;
+
+thread_local! {
+    static WARNINGS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Notes something the user should know about a result; the interpreter prints it.
+pub fn warn(text: String) {
+    WARNINGS.with(|w| {
+        let mut w = w.borrow_mut();
+        if !w.contains(&text) {
+            w.push(text);
+        }
+    });
+}
+
+pub fn take_warnings() -> Vec<String> {
+    WARNINGS.with(|w| std::mem::take(&mut *w.borrow_mut()))
 }
 
 impl fmt::Display for Sys {

@@ -5,6 +5,7 @@
 pub mod builtins;
 pub mod builtins_ctrl;
 pub mod builtins_more;
+pub mod builtins_x;
 pub mod complex;
 pub mod display;
 pub mod interp;

@@ -104,24 +104,24 @@ fn sys_arg(v: &Value) -> Option<Sys> {
     }
 }
 
-fn need_sys(args: &[Value], k: usize, f: &str) -> R<Sys> {
+pub(crate) fn need_sys(args: &[Value], k: usize, f: &str) -> R<Sys> {
     args.get(k).and_then(sys_arg).ok_or_else(|| format!("{f}: argument {} must be a system (tf, zpk or ss)", k + 1))
 }
 
-fn sysv(s: Sys) -> Value {
+pub(crate) fn sysv(s: Sys) -> Value {
     Value::Sys(Box::new(s))
 }
 
-fn col(v: Vec<f64>) -> Value {
+pub(crate) fn col(v: Vec<f64>) -> Value {
     let n = v.len();
     Value::Num(Matrix::new(n, 1, v))
 }
 
-fn row(v: Vec<f64>) -> Value {
+pub(crate) fn row(v: Vec<f64>) -> Value {
     Value::Num(Matrix::row(v))
 }
 
-fn ccol(v: Vec<C>) -> Value {
+pub(crate) fn ccol(v: Vec<C>) -> Value {
     CMatrix::column(v).into_value()
 }
 
@@ -202,7 +202,7 @@ fn split_systems(args: &[Value]) -> (Vec<Sys>, Vec<Value>) {
     (systems, rest)
 }
 
-fn new_figure(it: &mut Interp) -> &mut Figure {
+pub(crate) fn new_figure(it: &mut Interp) -> &mut Figure {
     if !it.hold {
         let idx = match it.current_fig {
             Some(i) if i < it.figures.len() => i,
@@ -351,7 +351,7 @@ fn stepinfo_struct(info: &resp::StepInfo) -> Value {
     Value::Struct(Box::new(m))
 }
 
-fn bode_plot(it: &mut Interp, systems: &[Sys], w: Option<&[f64]>, mag_only: bool, title: Option<String>) -> R<()> {
+pub(crate) fn bode_plot(it: &mut Interp, systems: &[Sys], w: Option<&[f64]>, mag_only: bool, title: Option<String>) -> R<()> {
     let mut mags = Vec::new();
     let mut phases = Vec::new();
     for (k, s) in systems.iter().enumerate() {
