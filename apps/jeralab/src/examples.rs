@@ -507,6 +507,153 @@ pub(crate) const SUBJECTS: &[Subject] = &[
             },
         ],
     },
+    Subject {
+        name: "Pruebas",
+        about: "Comprobación de la app: ejecuta cada prueba y mira si sale lo que dice cada línea. Si algo falla, apunta el número de la prueba y el comando.",
+        examples: &[
+            Example {
+                title: "Prueba 1: cálculo y matrices",
+                lines: &[
+                    ("x = 2 + 3*4", "debe salir 14"),
+                    ("A = [4 -2; 1 1];", "matriz 2x2"),
+                    ("d = det(A)", "debe salir 6"),
+                    ("v = eig(A)'", "debe salir 2 y 3, en cualquier orden"),
+                    ("x = A\\[2; 3]", "debe salir 1.3333 y 1.6667"),
+                    ("r = roots([1 -6 11 -6])'", "debe salir 1, 2 y 3, en cualquier orden"),
+                    ("s = 0; for k = 1:100, s = s + k; end, s", "debe salir 5050"),
+                ],
+            },
+            Example {
+                title: "Prueba 2: gráficas",
+                lines: &[
+                    ("t = 0:0.01:2;", "tiempo"),
+                    (
+                        "figure; plot(t, sin(2*pi*t), t, cos(2*pi*t)); grid on; legend('seno', 'coseno'); xlabel('t (s)'); title('Prueba 2')",
+                        "dos curvas con leyenda, rejilla y título",
+                    ),
+                    ("figure; subplot(2,1,1); stem(0:10, (0:10).^2); subplot(2,1,2); bar([3 1 4 1 5])", "dos gráficas apiladas: palitos y barras"),
+                    ("[X, Y] = meshgrid(-2:0.2:2); figure; surf(X, Y, X.*exp(-X.^2 - Y.^2))", "superficie en 3D"),
+                ],
+            },
+            Example {
+                title: "Prueba 3: funciones de transferencia",
+                lines: &[
+                    ("s = tf('s'); G = 10/(s^2 + 2*s + 10)", "función de transferencia de 2.º orden"),
+                    ("p = pole(G)'", "debe salir -1 ± 3i"),
+                    ("k = dcgain(G)", "debe salir 1"),
+                    ("[wn, zeta] = damp(G); [wn(1) zeta(1)]", "debe salir 3.1623 y 0.3162"),
+                    ("S = stepinfo(G); Mp = S.Overshoot", "sobreoscilación: unos 35 %"),
+                    ("T = feedback(5*G, 1); kT = dcgain(T)", "lazo cerrado: debe salir 0.8333"),
+                ],
+            },
+            Example {
+                title: "Prueba 4: respuestas en el tiempo",
+                lines: &[
+                    ("G = tf(10, [1 2 10]);", "planta"),
+                    ("figure; step(G); grid on", "escalón: sube, pasa de 1 y se asienta en 1"),
+                    ("figure; impulse(G)", "impulso: oscila y se apaga"),
+                    ("t = 0:0.01:5; figure; lsim(G, sin(2*t), t)", "respuesta a un seno"),
+                ],
+            },
+            Example {
+                title: "Prueba 5: Bode, Nyquist y lugar de las raíces",
+                lines: &[
+                    ("G = tf(4, [1 2 0]);", "planta con integrador"),
+                    ("figure; bode(G); grid on", "módulo y fase"),
+                    ("[Gm, Pm, Wcg, Wcp] = margin(G); [Pm Wcp]", "debe salir 51.83 grados y 1.5723 rad/s"),
+                    ("figure; margin(G)", "Bode con los márgenes marcados"),
+                    ("figure; nyquist(G)", "diagrama de Nyquist"),
+                    ("figure; rlocus(G); sgrid(0.5, 2)", "lugar de las raíces con rejilla"),
+                    ("routh([1 2 3 4 5])", "tabla de Routh: dos cambios de signo"),
+                ],
+            },
+            Example {
+                title: "Prueba 6: redes de adelanto y atraso",
+                lines: &[
+                    ("s = tf('s'); G = 4/(s*(s + 2));", "planta"),
+                    ("C1 = adelanto(G, 50, 10)", "escribe 7 pasos; margen final cerca de 50 grados"),
+                    ("C2 = atraso(G, 50, 10)", "escribe 7 pasos; margen final cerca de 50 grados"),
+                    ("C3 = adelanto_ldr(G, 0.5, 4)", "cero en -2.93, polo en -5.46, Kc = 4.73"),
+                    ("p = pole(feedback(C3*G, 1))'", "debe incluir -2 ± 3.4641i"),
+                    (
+                        "figure; step(feedback(C1*G, 1), feedback(C2*G, 1), 6); legend('adelanto', 'atraso')",
+                        "dos escalones: el de adelanto es el rápido",
+                    ),
+                ],
+            },
+            Example {
+                title: "Prueba 7: PID y conexión por nombres",
+                lines: &[
+                    ("G = tf(4, [1 2 0]); G.InputName = 'u'; G.OutputName = 'y';", "planta: de u a y"),
+                    ("C = pid(2, 1); C.InputName = 'e'; C.OutputName = 'u';", "PI: de e a u"),
+                    ("S = sumblk('e = r - y');", "sumador"),
+                    ("T = connect(G, C, S, 'r', 'y'); tf(T)", "debe salir (8 s + 4)/(s^3 + 2 s^2 + 8 s + 4)"),
+                    ("Cpi = pidtune(tf(1, [1 3 2]), 'PI')", "un PI con aviso de regla propia"),
+                ],
+            },
+            Example {
+                title: "Prueba 8: control digital",
+                lines: &[
+                    ("G = tf(1, [1 1]); Ts = 0.1;", "planta y periodo"),
+                    ("Gz = c2d(G, Ts, 'zoh')", "debe salir 0.09516/(z - 0.9048)"),
+                    ("pz = pole(Gz)", "debe salir 0.9048"),
+                    ("figure; step(Gz, 3)", "escalón en escalera"),
+                    ("y = filter(1, [1 -0.5], [1 0 0 0])", "debe salir 1, 0.5, 0.25, 0.125"),
+                    ("jury([1 -1.2 0.5])", "tabla de Jury: estable"),
+                ],
+            },
+            Example {
+                title: "Prueba 9: simbólico",
+                lines: &[
+                    ("syms x t s a", "símbolos"),
+                    ("d = diff(x^3*sin(x), x)", "derivada: 3*x^2*sin(x) + x^3*cos(x)"),
+                    ("I = int(x^2, x, 0, 3)", "debe salir 9"),
+                    ("F = laplace(exp(-a*t))", "debe salir 1/(s + a)"),
+                    ("f = ilaplace(1/(s^2 + 4))", "debe salir 1/2*sin(2*t)"),
+                    ("r = solve(x^2 - 5*x + 6 == 0, x)", "debe salir 2 y 3, en cualquier orden"),
+                    ("syms y(t); sol = dsolve(diff(y, t) == -2*y, y(0) == 1)", "debe salir exp(-2*t)"),
+                ],
+            },
+            Example {
+                title: "Prueba 10: estadística",
+                lines: &[
+                    ("d = [4 8 15 16 23 42];", "datos"),
+                    ("[mean(d) median(d) std(d)]", "debe salir 18, 15.5 y 13.4907"),
+                    ("p = normcdf(1.96)", "debe salir 0.9750"),
+                    ("tc = tinv(0.975, 9)", "debe salir 2.2622"),
+                    ("b = binopdf(3, 10, 0.2)", "debe salir 0.2013"),
+                    ("c = polyfit([1 2 3 4], [2.1 3.9 6.2 7.8], 1)", "recta: pendiente 1.94, corte 0.15"),
+                    ("figure; hist(randn(1, 500), 15)", "histograma con forma de campana"),
+                ],
+            },
+            Example {
+                title: "Prueba 11: robótica",
+                lines: &[
+                    ("R = rotz(pi/2)", "giro de 90 grados: primera fila 0 -1 0"),
+                    ("T = transl(1, 2, 3)*trotx(pi)", "matriz 4x4 con 1, 2, 3 en la última columna"),
+                    ("L(1) = Link([0 0 1 0]); L(2) = Link([0 0 1 0]); r = SerialLink(L, 'name', 'dos barras')", "robot plano de 2 articulaciones"),
+                    ("T = r.fkine([0 pi/2])", "posición de la punta: x = 1, y = 1"),
+                    ("J = r.jacob0([0 pi/2])", "jacobiano 6x2"),
+                    ("q = jtraj([0 0], [pi/2 pi/4], 20); figure; plot(q)", "dos curvas suaves de trayectoria"),
+                    ("figure; r.plot([0 pi/2])", "dibujo del robot en L"),
+                ],
+            },
+            Example {
+                title: "Prueba 12: archivos y modelo de bloques",
+                lines: &[
+                    ("a = 7; M = magic(3);", "datos"),
+                    ("save prueba_datos a M", "guarda en Documentos/JeraLab"),
+                    ("clear; load prueba_datos; a", "tras borrar y cargar debe salir 7"),
+                    ("csvwrite('prueba_tabla.csv', M); N = csvread('prueba_tabla.csv')", "debe salir la misma matriz mágica: 8 1 6 / 3 5 7 / 4 9 2"),
+                    (
+                        "out = sim('lazo_pid', 'StopTime', '5'); figure; plot(out.tout, out.simout); grid on",
+                        "simula el modelo de ejemplo y dibuja su salida",
+                    ),
+                    ("n = input('Escribe un número: '); doble = 2*n", "abre un diálogo; debe salir el doble de lo que escribas"),
+                ],
+            },
+        ],
+    },
 ];
 
 impl Example {
@@ -605,7 +752,15 @@ mod tests {
         for s in SUBJECTS {
             for e in s.examples {
                 let mut it = Interp::new();
+                // What the app gives every session: a folder for files and, when a command
+                // asks for input, an answer.
+                let dir = std::env::temp_dir().join(format!("jeralab-examples-{}", std::process::id()));
+                std::fs::create_dir_all(&dir).unwrap();
+                it.data_dir = Some(dir);
                 for (cmd, _) in e.lines {
+                    if cmd.contains("input(") {
+                        it.input_answers.push_back("4".into());
+                    }
                     if let Err(err) = it.run(cmd) {
                         panic!("{} / {}: `{cmd}` fails: {err}", s.name, e.title);
                     }
