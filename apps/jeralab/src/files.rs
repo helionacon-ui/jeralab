@@ -189,10 +189,8 @@ impl Store {
             for name in self.list(f) {
                 let p = self.existing(f, &name);
                 if let Ok(bytes) = std::fs::read(&p) {
-                    let fname = p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| format!("{}.{}", clean_name(&name), f.extension()));
+                    let fname =
+                        p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| format!("{}.{}", clean_name(&name), f.extension()));
                     out.push((fname, bytes));
                 }
             }

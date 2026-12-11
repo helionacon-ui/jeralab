@@ -33,7 +33,7 @@ serde_json = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "glow", "android-native-activity", "persistence"] }
 android_logger = "0.15"
 winit = { version = "0.30", default-features = false, features = ["android-native-activity", "rwh_06"] }
-jni = "0.22"
+jni = "0.21"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 eframe = { workspace = true, features = ["default_fonts", "glow", "persistence", "wayland", "x11"] }

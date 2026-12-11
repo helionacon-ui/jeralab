@@ -1373,8 +1373,8 @@ mod android {
     /// any file manager can see them and no storage permission is needed. All through JNI, since
     /// MediaStore is a Java API; each call attaches to the JVM for the current thread.
     mod dl {
-        use jni::objects::{JObject, JValue};
         use jni::JavaVM;
+        use jni::objects::{JObject, JValue};
         use winit::platform::android::activity::AndroidApp;
 
         const REL: &str = "Download/JeraMath";
@@ -1404,22 +1404,14 @@ mod android {
         fn put_string(env: &mut jni::JNIEnv, values: &JObject, key: &str, val: &str) -> Result<(), String> {
             let k = jstr(env, key)?;
             let v = jstr(env, val)?;
-            env.call_method(values, "put", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&k), JValue::Object(&v)])
-                .map_err(e2s)?;
+            env.call_method(values, "put", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&k), JValue::Object(&v)]).map_err(e2s)?;
             Ok(())
         }
 
         /// Attaches to the JVM and gives the content resolver and the Downloads collection URI.
-        fn resolver_and_collection<'a>(
-            env: &mut jni::JNIEnv<'a>,
-            app: &AndroidApp,
-        ) -> Result<(JObject<'a>, JObject<'a>), String> {
+        fn resolver_and_collection<'a>(env: &mut jni::JNIEnv<'a>, app: &AndroidApp) -> Result<(JObject<'a>, JObject<'a>), String> {
             let ctx = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
-            let resolver = env
-                .call_method(&ctx, "getContentResolver", "()Landroid/content/ContentResolver;", &[])
-                .map_err(e2s)?
-                .l()
-                .map_err(e2s)?;
+            let resolver = env.call_method(&ctx, "getContentResolver", "()Landroid/content/ContentResolver;", &[]).map_err(e2s)?.l().map_err(e2s)?;
             let collection = env
                 .get_static_field("android/provider/MediaStore$Downloads", "EXTERNAL_CONTENT_URI", "Landroid/net/Uri;")
                 .map_err(e2s)?
