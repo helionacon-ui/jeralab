@@ -327,7 +327,8 @@ fn subst(e: &Ex, name: &str, with: &Ex) -> Ex {
         Ex::Add(v) => v.iter().fold(Ex::Num(0.0), |acc, x| add(acc, subst(x, name, with))),
         Ex::Mul(v) => v.iter().fold(Ex::Num(1.0), |acc, x| mul(acc, subst(x, name, with))),
         Ex::Pow(b, x) => pow(subst(b, name, with), subst(x, name, with)),
-        Ex::Fn(n, a) => func(n, subst(&a[0], name, with)),
+        Ex::Fn(n, a) if a.len() == 1 => func(n, subst(&a[0], name, with)),
+        Ex::Fn(n, a) => Ex::Fn(n.clone(), a.iter().map(|x| subst(x, name, with)).collect()),
     }
 }
 
@@ -885,6 +886,21 @@ fn diff(e: &Ex, v: &str) -> Ex {
             mul(e.clone(), add(mul(diff(x, v), lnb), mul((**x).clone(), div(diff(b, v), (**b).clone()))))
         }
         Ex::Fn(name, args) => {
+            if name == "matrix" {
+                return Ex::Fn(name.clone(), args.iter().enumerate().map(|(k, x)| if k < 2 { x.clone() } else { diff(x, v) }).collect());
+            }
+            // Derivatives of an unknown function y(t) stay as diff(y(t), t, n).
+            if name == "diff"
+                && let [inner, Ex::Var(x), Ex::Num(n)] = args.as_slice()
+            {
+                return if x == v { Ex::Fn("diff".into(), vec![inner.clone(), Ex::Var(x.clone()), Ex::Num(n + 1.0)]) } else { Ex::Num(0.0) };
+            }
+            if is_symfun(name) {
+                return match args.as_slice() {
+                    [Ex::Var(x)] if x == v => Ex::Fn("diff".into(), vec![e.clone(), Ex::Var(x.clone()), Ex::Num(1.0)]),
+                    _ => Ex::Num(0.0),
+                };
+            }
             let a = &args[0];
             let da = diff(a, v);
             let outer = match name.as_str() {
@@ -1018,7 +1034,8 @@ fn expand(e: &Ex) -> Ex {
             }
             pow(base, (**x).clone())
         }
-        Ex::Fn(n, a) => func(n, expand(&a[0])),
+        Ex::Fn(n, a) if a.len() == 1 => func(n, expand(&a[0])),
+        Ex::Fn(n, a) => Ex::Fn(n.clone(), a.iter().map(expand).collect()),
         other => other.clone(),
     }
 }
@@ -1255,6 +1272,29 @@ impl fmt::Display for Disp<'_> {
                 write!(f, "{}^{}", wrap(b, 4), wrap(x, 4))
             }
             Ex::Fn(n, args) => {
+                if let Some((rows, cols, items)) = mat_parts(self.0) {
+                    // One line per row, the columns aligned.
+                    let cells: Vec<String> = items.iter().map(|x| format!("{}", Disp(x))).collect();
+                    let widths: Vec<usize> = (0..cols).map(|j| (0..rows).map(|r| cells[j * rows + r].chars().count()).max().unwrap_or(0)).collect();
+                    let lines: Vec<String> = (0..rows)
+                        .map(|r| {
+                            format!("[{}]", (0..cols).map(|j| format!("{:>w$}", cells[j * rows + r], w = widths[j])).collect::<Vec<_>>().join(", "))
+                        })
+                        .collect();
+                    return write!(f, "{}", lines.join("\n"));
+                }
+                if n == "diff"
+                    && let [inner, x, Ex::Num(k)] = args.as_slice()
+                {
+                    return if *k == 1.0 {
+                        write!(f, "diff({}, {})", Disp(inner), Disp(x))
+                    } else {
+                        write!(f, "diff({}, {}, {})", Disp(inner), Disp(x), num_text(*k))
+                    };
+                }
+                if n == "==" && args.len() == 2 {
+                    return write!(f, "{} == {}", Disp(&args[0]), Disp(&args[1]));
+                }
                 let a: Vec<String> = args.iter().map(|x| format!("{}", Disp(x))).collect();
                 write!(f, "{n}({})", a.join(", "))
             }
@@ -1287,7 +1327,9 @@ fn to_ex(v: &Value) -> R<Ex> {
     match v {
         Value::Sym(s) => Ok(s.0.clone()),
         Value::Num(m) if m.len() == 1 => Ok(Ex::Num(m.data[0])),
-        Value::Cplx(_) => Err("complex numbers can't go into a symbolic expression yet".into()),
+        Value::Num(m) if m.len() > 1 => Ok(mat_new(m.rows, m.cols, m.data.iter().map(|v| Ex::Num(*v)).collect())),
+        Value::Cplx(m) if m.len() == 1 => Ok(add(Ex::Num(m.data[0].re), mul(Ex::Num(m.data[0].im), Ex::Var("1i".into())))),
+        Value::Cplx(_) => Err("complex matrices can't go into a symbolic expression".into()),
         Value::Str(s) => {
             // sym('x') or an expression string: parse it with the variables as symbols.
             if s.chars().all(|ch| ch.is_alphanumeric() || ch == '_') && s.chars().next().is_some_and(char::is_alphabetic) {
@@ -1334,6 +1376,9 @@ fn symv(e: Ex) -> Value {
 pub fn binary(op: &str, a: &Value, b: &Value) -> R<Value> {
     let x = to_ex(a)?;
     let y = to_ex(b)?;
+    if mat_parts(&x).is_some() || mat_parts(&y).is_some() {
+        return mat_binary(op, &x, &y).map(symv);
+    }
     Ok(symv(match op {
         "+" => add(x, y),
         "-" => add(x, neg(y)),
@@ -1359,11 +1404,94 @@ pub fn concat(rows: &[Vec<Value>]) -> R<Value> {
     if all.len() == 1 {
         return Ok(all[0].clone());
     }
-    Err("symbolic matrices aren't supported yet: keep one expression per variable".into())
+    // Blocks side by side in each row, the rows one over another.
+    let mut lines: Vec<(usize, usize, Vec<Ex>)> = Vec::new();
+    for row in rows {
+        let mut line: Option<(usize, usize, Vec<Ex>)> = None;
+        for v in row {
+            let e = to_ex(v)?;
+            let (r, c, items) = mat_parts(&e).unwrap_or((1, 1, vec![e]));
+            line = Some(match line {
+                None => (r, c, items),
+                Some((lr, lc, mut li)) => {
+                    if lr != r {
+                        return Err("horizontal dimensions mismatch in a symbolic matrix".into());
+                    }
+                    li.extend(items);
+                    (lr, lc + c, li)
+                }
+            });
+        }
+        if let Some(l) = line {
+            lines.push(l);
+        }
+    }
+    let cols = lines.first().map_or(0, |l| l.1);
+    if lines.iter().any(|l| l.1 != cols) {
+        return Err("vertical dimensions mismatch in a symbolic matrix".into());
+    }
+    let total: usize = lines.iter().map(|l| l.0).sum();
+    let mut items = vec![Ex::Num(0.0); total * cols];
+    let mut at = 0;
+    for (r, _, li) in &lines {
+        for j in 0..cols {
+            for i in 0..*r {
+                items[j * total + at + i] = li[j * r + i].clone();
+            }
+        }
+        at += r;
+    }
+    Ok(symv(mat_new(total, cols, items)))
 }
 
 /// f(2) on an expression of one variable.
 pub fn call_sym(s: &Sym, args: &[Value]) -> R<Value> {
+    if let Some((rows, cols, items)) = mat_parts(&s.0) {
+        // A(i, j) or A(k): the elements picked, as numbers count them (from 1, down the columns).
+        let list = |v: &Value, size: usize| -> R<Vec<usize>> {
+            match v {
+                Value::Str(t) if t == ":" => Ok((0..size).collect()),
+                other => {
+                    let m = crate::mlang::interp::num(other.clone())?;
+                    m.data
+                        .iter()
+                        .map(|x| {
+                            if *x >= 1.0 && (*x as usize) <= size && x.fract() == 0.0 {
+                                Ok(*x as usize - 1)
+                            } else {
+                                Err(format!("index {x} is out of bounds"))
+                            }
+                        })
+                        .collect()
+                }
+            }
+        };
+        return match args {
+            [k] => {
+                let picks = list(k, items.len())?;
+                Ok(symv(if picks.len() == 1 {
+                    items[picks[0]].clone()
+                } else {
+                    mat_new(
+                        if rows == 1 { 1 } else { picks.len() },
+                        if rows == 1 { picks.len() } else { 1 },
+                        picks.iter().map(|p| items[*p].clone()).collect(),
+                    )
+                }))
+            }
+            [r, c] => {
+                let (rs, cs) = (list(r, rows)?, list(c, cols)?);
+                let mut picked: Vec<Ex> = Vec::with_capacity(rs.len() * cs.len());
+                for j in &cs {
+                    for i in &rs {
+                        picked.push(items[j * rows + i].clone());
+                    }
+                }
+                Ok(symv(if picked.len() == 1 { picked[0].clone() } else { mat_new(rs.len(), cs.len(), picked) }))
+            }
+            _ => Err("a symbolic matrix takes one or two indices".into()),
+        };
+    }
     let mut vs = Vec::new();
     vars_of(&s.0, &mut vs);
     if vs.len() != 1 || args.len() != 1 {
@@ -1424,8 +1552,47 @@ pub fn builtin(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Opti
     if elementwise.contains(&name) && is_sym_call(args) {
         return Some(sym_arg(args, 0, name).map(|e| vec![symv(func(name, e))]));
     }
+    if let Some(r) = extra(it, name, args) {
+        return Some(r);
+    }
     if !NAMES.contains(&name) {
         return None;
+    }
+    // On a matrix these work element by element.
+    if is_sym_call(args)
+        && matches!(
+            name,
+            "diff"
+                | "int"
+                | "subs"
+                | "simplify"
+                | "expand"
+                | "factor"
+                | "laplace"
+                | "ilaplace"
+                | "ztrans"
+                | "iztrans"
+                | "limit"
+                | "taylor"
+                | "partfrac"
+        )
+        && let Some(Value::Sym(first)) = args.first()
+        && let Some((rows, cols, items)) = mat_parts(&first.0)
+    {
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            let mut one = args.to_vec();
+            one[0] = symv(item);
+            match builtin(it, name, &one, 1) {
+                Some(Ok(mut v)) if !v.is_empty() => match to_ex(&v.remove(0)) {
+                    Ok(e) => out.push(e),
+                    Err(e) => return Some(Err(e)),
+                },
+                Some(Err(e)) => return Some(Err(e)),
+                _ => return Some(Err(format!("{name}: no result for an element of the matrix"))),
+            }
+        }
+        return Some(Ok(vec![symv(mat_new(rows, cols, out))]));
     }
     if shared.contains(&name) && !is_sym_call(args) {
         return match name {
@@ -1463,6 +1630,14 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             for a in args {
                 let n = a.to_string();
                 if matches!(n.as_str(), "real" | "positive" | "integer" | "clear") {
+                    continue;
+                }
+                // y(t): an unknown function of t.
+                if let Some((fname, rest)) = n.split_once('(') {
+                    let var = rest.trim_end_matches(')').trim().to_string();
+                    SYMFUNS.with(|s| s.borrow_mut().insert(fname.to_string()));
+                    it.set(&var, symv(Ex::Var(var.clone())));
+                    it.set(fname, symv(Ex::Fn(fname.to_string(), vec![Ex::Var(var)])));
                     continue;
                 }
                 it.set(&n, symv(Ex::Var(n.clone())));
@@ -1719,4 +1894,500 @@ pub fn eval_at(e: &Sym, var: &str, xs: &[f64]) -> Vec<f64> {
             eval_num(&e.0, &vars).unwrap_or(f64::NAN)
         })
         .collect()
+}
+
+// ----- matrices of expressions -----
+
+thread_local! {
+    /// The names declared as unknown functions with `syms y(t)`.
+    static SYMFUNS: std::cell::RefCell<std::collections::BTreeSet<String>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+fn is_symfun(name: &str) -> bool {
+    SYMFUNS.with(|s| s.borrow().contains(name))
+}
+
+/// A matrix is kept as the function `matrix(rows, cols, elements…)`, the elements down the columns.
+fn mat_new(rows: usize, cols: usize, items: Vec<Ex>) -> Ex {
+    let mut args = vec![Ex::Num(rows as f64), Ex::Num(cols as f64)];
+    args.extend(items);
+    Ex::Fn("matrix".into(), args)
+}
+
+fn mat_parts(e: &Ex) -> Option<(usize, usize, Vec<Ex>)> {
+    match e {
+        Ex::Fn(n, args) if n == "matrix" && args.len() >= 2 => match (&args[0], &args[1]) {
+            (Ex::Num(r), Ex::Num(c)) if args.len() == 2 + (*r as usize) * (*c as usize) => Some((*r as usize, *c as usize, args[2..].to_vec())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Tidies an element: a ratio of polynomials in one variable is reduced; anything else is kept.
+fn tidy(e: Ex) -> Ex {
+    let mut vs = Vec::new();
+    vars_of(&e, &mut vs);
+    if vs.len() <= 1 { simplify_ex(&e) } else { e }
+}
+
+fn mat_mul(a: &(usize, usize, Vec<Ex>), b: &(usize, usize, Vec<Ex>)) -> R<Ex> {
+    if a.1 != b.0 {
+        return Err(format!("symbolic product: a {}x{} matrix can't multiply a {}x{} one", a.0, a.1, b.0, b.1));
+    }
+    let mut out = Vec::with_capacity(a.0 * b.1);
+    for j in 0..b.1 {
+        for i in 0..a.0 {
+            let mut sum = Ex::Num(0.0);
+            for k in 0..a.1 {
+                sum = add(sum, mul(a.2[k * a.0 + i].clone(), b.2[j * b.0 + k].clone()));
+            }
+            out.push(tidy(sum));
+        }
+    }
+    Ok(mat_new(a.0, b.1, out))
+}
+
+fn minor(m: &(usize, usize, Vec<Ex>), skip_r: usize, skip_c: usize) -> (usize, usize, Vec<Ex>) {
+    let n = m.0;
+    let mut items = Vec::with_capacity((n - 1) * (n - 1));
+    for j in (0..n).filter(|j| *j != skip_c) {
+        for i in (0..n).filter(|i| *i != skip_r) {
+            items.push(m.2[j * n + i].clone());
+        }
+    }
+    (n - 1, n - 1, items)
+}
+
+fn mat_det(m: &(usize, usize, Vec<Ex>)) -> R<Ex> {
+    if m.0 != m.1 {
+        return Err("det: the matrix must be square".into());
+    }
+    if m.0 > 6 {
+        return Err("det: symbolic determinants are limited to 6x6".into());
+    }
+    Ok(match m.0 {
+        0 => Ex::Num(1.0),
+        1 => m.2[0].clone(),
+        n => {
+            let mut sum = Ex::Num(0.0);
+            for j in 0..n {
+                let term = mul(m.2[j * n].clone(), mat_det(&minor(m, 0, j))?);
+                sum = add(sum, if j % 2 == 0 { term } else { neg(term) });
+            }
+            sum
+        }
+    })
+}
+
+fn mat_inv(m: &(usize, usize, Vec<Ex>)) -> R<Ex> {
+    let n = m.0;
+    let det = tidy(expand(&mat_det(m)?));
+    if matches!(det, Ex::Num(v) if v == 0.0) {
+        return Err("inv: the matrix is singular".into());
+    }
+    let mut out = vec![Ex::Num(0.0); n * n];
+    for i in 0..n {
+        for j in 0..n {
+            // The adjugate is the transpose of the cofactors.
+            let cof = if n == 1 { Ex::Num(1.0) } else { mat_det(&minor(m, j, i))? };
+            let signed = if (i + j) % 2 == 0 { cof } else { neg(cof) };
+            out[j * n + i] = tidy(div(expand(&signed), det.clone()));
+        }
+    }
+    Ok(mat_new(n, n, out))
+}
+
+fn mat_transpose(m: &(usize, usize, Vec<Ex>)) -> Ex {
+    let mut out = Vec::with_capacity(m.2.len());
+    for i in 0..m.0 {
+        for j in 0..m.1 {
+            out.push(m.2[j * m.0 + i].clone());
+        }
+    }
+    mat_new(m.1, m.0, out)
+}
+
+fn mat_binary(op: &str, x: &Ex, y: &Ex) -> R<Ex> {
+    let scalar = |f: &dyn Fn(Ex, Ex) -> Ex, x: &Ex, y: &Ex| -> R<Ex> {
+        match (mat_parts(x), mat_parts(y)) {
+            (Some(a), Some(b)) => {
+                if a.0 != b.0 || a.1 != b.1 {
+                    return Err(format!("symbolic matrices of {}x{} and {}x{} don't match", a.0, a.1, b.0, b.1));
+                }
+                Ok(mat_new(a.0, a.1, a.2.into_iter().zip(b.2).map(|(p, q)| tidy(f(p, q))).collect()))
+            }
+            (Some(a), None) => Ok(mat_new(a.0, a.1, a.2.into_iter().map(|p| tidy(f(p, y.clone()))).collect())),
+            (None, Some(b)) => Ok(mat_new(b.0, b.1, b.2.into_iter().map(|q| tidy(f(x.clone(), q))).collect())),
+            (None, None) => Ok(f(x.clone(), y.clone())),
+        }
+    };
+    match op {
+        "+" => scalar(&add, x, y),
+        "-" => scalar(&|p, q| add(p, neg(q)), x, y),
+        ".*" => scalar(&mul, x, y),
+        "./" => scalar(&div, x, y),
+        ".^" => scalar(&pow, x, y),
+        "==" => scalar(&|p, q| Ex::Fn("==".into(), vec![p, q]), x, y),
+        "*" => match (mat_parts(x), mat_parts(y)) {
+            (Some(a), Some(b)) => mat_mul(&a, &b),
+            _ => scalar(&mul, x, y),
+        },
+        "/" => match (mat_parts(x), mat_parts(y)) {
+            (Some(a), Some(b)) => mat_mul(&a, &mat_parts(&mat_inv(&b)?).ok_or("inv failed")?),
+            (None, Some(b)) => scalar(&mul, x, &mat_inv(&b)?),
+            _ => scalar(&div, x, y),
+        },
+        "\\" => match (mat_parts(x), mat_parts(y)) {
+            (Some(a), Some(b)) => mat_mul(&mat_parts(&mat_inv(&a)?).ok_or("inv failed")?, &b),
+            (Some(a), None) => scalar(&mul, &mat_inv(&a)?, y),
+            _ => scalar(&|p, q| div(q, p), x, y),
+        },
+        "^" => match (mat_parts(x), y) {
+            (Some(a), Ex::Num(p)) if p.fract() == 0.0 && p.abs() <= 12.0 && a.0 == a.1 => {
+                let base = if *p < 0.0 { mat_parts(&mat_inv(&a)?).ok_or("inv failed")? } else { a.clone() };
+                let n = a.0;
+                let mut acc = (n, n, (0..n * n).map(|k| Ex::Num(f64::from(k % (n + 1) == 0))).collect::<Vec<_>>());
+                for _ in 0..p.abs() as usize {
+                    acc = mat_parts(&mat_mul(&acc, &base)?).ok_or("product failed")?;
+                }
+                Ok(mat_new(acc.0, acc.1, acc.2))
+            }
+            _ => Err("a symbolic matrix can only be raised to a whole power".into()),
+        },
+        other => Err(format!("operator {other} isn't defined for symbolic matrices")),
+    }
+}
+
+fn var_list(v: Option<&Value>, f: &str) -> R<Vec<String>> {
+    let e = to_ex(v.ok_or(format!("{f}: give the variables, as in {f}(f, [x y])"))?)?;
+    let items = mat_parts(&e).map_or_else(|| vec![e.clone()], |m| m.2);
+    items.into_iter().map(|x| if let Ex::Var(n) = x { Ok(n) } else { Err(format!("{f}: the second argument lists variables")) }).collect()
+}
+
+// ----- linear differential equations -----
+
+/// Solves a linear equation with constant coefficients in an unknown function y(t).
+fn dsolve(eq: &Ex, conds: &[Ex]) -> R<Ex> {
+    let e = match eq {
+        Ex::Fn(n, a) if n == "==" && a.len() == 2 => add(a[0].clone(), neg(a[1].clone())),
+        other => other.clone(),
+    };
+    // The unknown: the first declared function that appears.
+    fn find(e: &Ex) -> Option<(String, String)> {
+        match e {
+            Ex::Fn(n, a) if is_symfun(n) => match a.as_slice() {
+                [Ex::Var(t)] => Some((n.clone(), t.clone())),
+                _ => None,
+            },
+            Ex::Fn(_, a) | Ex::Add(a) | Ex::Mul(a) => a.iter().find_map(find),
+            Ex::Pow(a, b) => find(a).or_else(|| find(b)),
+            _ => None,
+        }
+    }
+    let (y, t) = find(&e).ok_or("dsolve: declare the unknown first, as in syms y(t), and write the equation with diff(y, t)")?;
+    // Put a plain variable in place of y and of each derivative.
+    fn swap(e: &Ex, y: &str, top: &mut usize) -> Ex {
+        match e {
+            Ex::Fn(n, a) if n == "diff" && matches!(a.as_slice(), [Ex::Fn(m, _), _, Ex::Num(_)] if m == y) => {
+                let Ex::Num(k) = a[2] else { return e.clone() };
+                *top = (*top).max(k as usize);
+                Ex::Var(format!("D{}__", k as usize))
+            }
+            Ex::Fn(n, _) if n == y => Ex::Var("D0__".into()),
+            Ex::Fn(n, a) => Ex::Fn(n.clone(), a.iter().map(|x| swap(x, y, top)).collect()),
+            Ex::Add(a) => a.iter().map(|x| swap(x, y, top)).fold(Ex::Num(0.0), add),
+            Ex::Mul(a) => a.iter().map(|x| swap(x, y, top)).fold(Ex::Num(1.0), mul),
+            Ex::Pow(a, b) => pow(swap(a, y, top), swap(b, y, top)),
+            other => other.clone(),
+        }
+    }
+    let mut order = 0;
+    let plain = swap(&e, &y, &mut order);
+    if order == 0 || order > 6 {
+        return Err("dsolve: the equation needs a derivative of the unknown, of order 6 at most".into());
+    }
+    let with = |values: &dyn Fn(usize) -> f64, tv: f64| -> Option<f64> {
+        let mut m = BTreeMap::new();
+        m.insert(t.clone(), tv);
+        for k in 0..=order {
+            m.insert(format!("D{k}__"), values(k));
+        }
+        eval_num(&plain, &m)
+    };
+    let unsupported = "dsolve: only linear equations with constant coefficients are solved";
+    let mut coef = vec![0.0; order + 1];
+    for (k, c) in coef.iter_mut().enumerate() {
+        let at = |tv: f64| -> Option<f64> { Some(with(&|j| f64::from(j == k), tv)? - with(&|_| 0.0, tv)?) };
+        let (a, b) = (at(0.37).ok_or(unsupported)?, at(1.91).ok_or(unsupported)?);
+        // Linear in the unknown: doubling it doubles its part.
+        let double = with(&|j| 2.0 * f64::from(j == k), 0.37).ok_or(unsupported)? - with(&|_| 0.0, 0.37).ok_or(unsupported)?;
+        if (a - b).abs() > 1e-9 * (1.0 + a.abs()) || (double - 2.0 * a).abs() > 1e-9 * (1.0 + a.abs()) {
+            return Err(unsupported.into());
+        }
+        *c = clean_num(a);
+    }
+    if coef[order] == 0.0 {
+        return Err(unsupported.into());
+    }
+    // What is left with the unknown at zero goes to the other side: P(D) y = f(t).
+    let mut forcing = plain.clone();
+    for k in 0..=order {
+        forcing = subst(&forcing, &format!("D{k}__"), &Ex::Num(0.0));
+    }
+    let forcing = neg(forcing);
+    let s = "s__";
+    let p_of_s = (0..=order).fold(Ex::Num(0.0), |acc, k| add(acc, mul(Ex::Num(coef[k]), pow(Ex::Var(s.into()), Ex::Num(k as f64)))));
+    let f_of_s = if matches!(simplify_light(forcing.clone()), Ex::Num(v) if v == 0.0) {
+        Ex::Num(0.0)
+    } else {
+        laplace(&forcing, &t, s).map_err(|e| e.replace("laplace", "dsolve"))?
+    };
+    // The initial values given: y(0) and the derivatives at 0.
+    let mut given: Vec<Option<f64>> = vec![None; order];
+    for cnd in conds {
+        let Ex::Fn(n, a) = cnd else { return Err("dsolve: write each condition as y(0) == value".into()) };
+        if n != "==" || a.len() != 2 {
+            return Err("dsolve: write each condition as y(0) == value".into());
+        }
+        let value = eval_num(&a[1], &BTreeMap::new()).ok_or("dsolve: the value of a condition must be a number")?;
+        let (k, at) = match &a[0] {
+            Ex::Fn(m, b) if *m == y => (0, b.first().cloned()),
+            Ex::Fn(m, b) if m == "diff" => match b.as_slice() {
+                [Ex::Fn(inner, c), _, Ex::Num(k)] if *inner == y => (*k as usize, c.first().cloned()),
+                _ => return Err("dsolve: a condition must be on the unknown or on a derivative of it".into()),
+            },
+            _ => return Err("dsolve: a condition must be on the unknown or on a derivative of it".into()),
+        };
+        if !matches!(at, Some(Ex::Num(v)) if v == 0.0) {
+            return Err("dsolve: only conditions at 0 are supported, as in y(0) == 1".into());
+        }
+        if k >= order {
+            return Err("dsolve: a condition on a derivative of too high an order".into());
+        }
+        given[k] = Some(value);
+    }
+    // Y(s) = (F(s) + the initial values) / P(s), for chosen initial values.
+    let response = |initial: &[f64], forced: bool| -> R<Ex> {
+        let mut top = if forced { f_of_s.clone() } else { Ex::Num(0.0) };
+        for (k, ck) in coef.iter().enumerate().skip(1) {
+            for (j, y0) in initial.iter().enumerate().take(k) {
+                top = add(top, mul(Ex::Num(ck * y0), pow(Ex::Var(s.into()), Ex::Num((k - 1 - j) as f64))));
+            }
+        }
+        if matches!(simplify_light(top.clone()), Ex::Num(v) if v == 0.0) {
+            return Ok(Ex::Num(0.0));
+        }
+        ilaplace(&div(top, p_of_s.clone()), s, &t).map_err(|e| e.replace("ilaplace", "dsolve"))
+    };
+    if given.iter().all(Option::is_some) {
+        let initial: Vec<f64> = given.iter().map(|g| g.unwrap_or(0.0)).collect();
+        return response(&initial, true);
+    }
+    if given.iter().any(Option::is_some) {
+        return Err(format!("dsolve: give all {order} conditions (y(0) and its derivatives up to order {}) or none", order - 1));
+    }
+    // No conditions: a particular solution plus constants times the natural modes.
+    let mut out = response(&vec![0.0; order], true)?;
+    let desc: Vec<f64> = coef.iter().rev().copied().collect();
+    let mut roots = crate::mlang::linalg::roots_c(&desc);
+    roots.sort_by(|a, b| b.re.total_cmp(&a.re).then(b.im.total_cmp(&a.im)));
+    let tv = || Ex::Var(t.clone());
+    let mut n = 0;
+    let mut used: Vec<(f64, f64, usize)> = Vec::new();
+    for r in roots {
+        if r.im < -1e-9 {
+            continue;
+        }
+        let (re, im) = (clean_num(r.re), clean_num(r.im.max(0.0)));
+        let repeat = used.iter().filter(|u| (u.0 - re).abs() < 1e-6 && (u.1 - im).abs() < 1e-6).count();
+        used.push((re, im, repeat));
+        let growth = mul(pow(tv(), Ex::Num(repeat as f64)), func("exp", mul(Ex::Num(re), tv())));
+        let modes = if im.abs() < 1e-9 {
+            vec![growth]
+        } else {
+            vec![mul(growth.clone(), func("cos", mul(Ex::Num(im), tv()))), mul(growth, func("sin", mul(Ex::Num(im), tv())))]
+        };
+        for m in modes {
+            n += 1;
+            out = add(out, mul(Ex::Var(format!("C{n}")), m));
+        }
+    }
+    Ok(out)
+}
+
+// ----- Fourier transforms from a table -----
+
+fn fourier(e: &Ex, t: &str, w: &str) -> R<Ex> {
+    let at = |x: &Ex, v: f64| -> Option<f64> {
+        let mut m = BTreeMap::new();
+        m.insert(t.to_string(), v);
+        eval_num(x, &m)
+    };
+    let wv = || Ex::Var(w.to_string());
+    // A numeric factor in front.
+    if let Ex::Mul(parts) = e
+        && let Some(k) = parts.iter().position(|p| matches!(p, Ex::Num(_)))
+    {
+        let rest = parts.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, p)| p.clone()).fold(Ex::Num(1.0), mul);
+        return Ok(mul(parts[k].clone(), fourier(&rest, t, w)?));
+    }
+    if let Ex::Add(parts) = e {
+        let mut sum = Ex::Num(0.0);
+        for p in parts {
+            sum = add(sum, fourier(p, t, w)?);
+        }
+        return Ok(sum);
+    }
+    let mut vs = Vec::new();
+    vars_of(e, &mut vs);
+    if !vs.iter().any(|v| v == t) {
+        // A constant: 2π·c·δ(w).
+        return Ok(mul(mul(Ex::Num(2.0), mul(Ex::Var("pi".into()), e.clone())), func("dirac", wv())));
+    }
+    match e {
+        Ex::Fn(n, a) if n == "dirac" && matches!(a.as_slice(), [Ex::Var(v)] if v == t) => return Ok(Ex::Num(1.0)),
+        Ex::Fn(n, a) if n == "exp" && a.len() == 1 => {
+            let (p1, m1, p2) = (at(&a[0], 1.0), at(&a[0], -1.0), at(&a[0], 2.0));
+            if let (Some(p1), Some(m1), Some(p2)) = (p1, m1, p2)
+                && p1 < 0.0
+                && (p1 - m1).abs() < 1e-12
+            {
+                let k = -p1;
+                if (p2 - 4.0 * p1).abs() < 1e-9 {
+                    // exp(−k t²)  →  sqrt(π/k)·exp(−w²/(4k))
+                    return Ok(mul(
+                        func("sqrt", div(Ex::Var("pi".into()), Ex::Num(k))),
+                        func("exp", neg(div(pow(wv(), Ex::Num(2.0)), Ex::Num(4.0 * k)))),
+                    ));
+                }
+                if (p2 - 2.0 * p1).abs() < 1e-9 {
+                    // exp(−k|t|)  →  2k/(k² + w²)
+                    return Ok(div(Ex::Num(2.0 * k), add(Ex::Num(k * k), pow(wv(), Ex::Num(2.0)))));
+                }
+            }
+        }
+        Ex::Mul(parts) if parts.len() == 2 => {
+            let step = parts.iter().position(|p| matches!(p, Ex::Fn(n, a) if n == "heaviside" && matches!(a.as_slice(), [Ex::Var(v)] if v == t)));
+            if let Some(k) = step
+                && let Ex::Fn(n, a) = &parts[1 - k]
+                && n == "exp"
+                && let (Some(p1), Some(m1)) = (at(&a[0], 1.0), at(&a[0], -1.0))
+                && p1 < 0.0
+                && (p1 + m1).abs() < 1e-12
+            {
+                // heaviside(t)·exp(−k t)  →  1/(k + i·w)
+                return Ok(pow(add(Ex::Num(-p1), mul(wv(), Ex::Var("1i".into()))), Ex::Num(-1.0)));
+            }
+        }
+        _ => {}
+    }
+    Err("fourier: only dirac(t), constants, exp(-a*t^2), exp(-a*abs(t)) and heaviside(t)*exp(-a*t), and sums of them, are in the table".into())
+}
+
+fn ifourier(e: &Ex, w: &str, x: &str) -> R<Ex> {
+    let xv = || Ex::Var(x.to_string());
+    let eval = |ex: &Ex, wv: f64, i: f64| -> Option<f64> {
+        let mut m = BTreeMap::new();
+        m.insert(w.to_string(), wv);
+        m.insert("1i".to_string(), i);
+        m.insert("pi".to_string(), std::f64::consts::PI);
+        eval_num(ex, &m)
+    };
+    let mut vs = Vec::new();
+    vars_of(e, &mut vs);
+    if !vs.iter().any(|v| v == w) && !vs.iter().any(|v| v == "1i") {
+        return Ok(mul(e.clone(), func("dirac", xv())));
+    }
+    if vs.iter().any(|v| v == "1i") {
+        // c/(k + i·w): with i as a number, 1/F is c⁻¹(k + i·w), linear in i and in w.
+        let inv = |wv: f64, i: f64| eval(e, wv, i).map(|v| 1.0 / v);
+        if let (Some(a0), Some(a1), Some(b1)) = (inv(1.0, 0.0), inv(1.0, 1.0), inv(2.0, 1.0)) {
+            let slope = a1 - a0;
+            if slope.abs() > 1e-12 && ((b1 - a0) - 2.0 * slope).abs() < 1e-9 && a0 / slope > 0.0 {
+                let k = clean_num(a0 / slope);
+                return Ok(mul(Ex::Num(clean_num(1.0 / slope)), mul(func("exp", mul(Ex::Num(-k), xv())), func("heaviside", xv()))));
+            }
+        }
+    } else if let (Some(f0), Some(f1), Some(f2)) = (eval(e, 0.0, 0.0), eval(e, 1.0, 0.0), eval(e, 2.0, 0.0)) {
+        // c·2k/(k² + w²): 1/F is a parabola in w with no linear term.
+        let (i0, i1, i2) = (1.0 / f0, 1.0 / f1, 1.0 / f2);
+        let q = i1 - i0;
+        if q > 1e-12 && ((i2 - i0) - 4.0 * q).abs() < 1e-9 * (1.0 + i2.abs()) && i0 / q > 0.0 {
+            let k = clean_num((i0 / q).sqrt());
+            let scale = clean_num(1.0 / (q * 2.0 * k));
+            return Ok(mul(Ex::Num(scale), func("exp", mul(Ex::Num(-k), func("abs", xv())))));
+        }
+    }
+    Err("ifourier: only constants, c/(a + 1i*w) and c/(a^2 + w^2) are in the table".into())
+}
+
+/// Functions that need a matrix or an equation: tried before the rest.
+fn extra(it: &mut Interp, name: &str, args: &[Value]) -> Option<R<Vec<Value>>> {
+    let symbolic = is_sym_call(args);
+    let first = || -> R<Ex> { to_ex(args.first().ok_or(format!("{name}: missing argument"))?) };
+    let square = |f: &str| -> R<(usize, usize, Vec<Ex>)> {
+        let e = first()?;
+        Ok(mat_parts(&e).unwrap_or_else(|| (1, 1, vec![e.clone()])))
+            .and_then(|m| if m.0 == m.1 { Ok(m) } else { Err(format!("{f}: the matrix must be square")) })
+    };
+    let _ = &it;
+    let out = match name {
+        "det" if symbolic => square(name).and_then(|m| mat_det(&m)).map(|d| tidy(expand(&d))),
+        "inv" if symbolic => square(name).and_then(|m| mat_inv(&m)),
+        "transpose" if symbolic => first().map(|e| mat_parts(&e).map_or(e.clone(), |m| mat_transpose(&m))),
+        "trace" if symbolic => square(name).map(|m| (0..m.0).fold(Ex::Num(0.0), |acc, k| add(acc, m.2[k * m.0 + k].clone()))),
+        "size" | "numel" | "length" if symbolic && args.len() == 1 => {
+            return Some(first().map(|e| {
+                let (r, c) = mat_parts(&e).map_or((1, 1), |m| (m.0, m.1));
+                vec![match name {
+                    "size" => Value::Num(crate::mlang::Matrix::row(vec![r as f64, c as f64])),
+                    "numel" => Value::scalar((r * c) as f64),
+                    _ => Value::scalar(r.max(c) as f64),
+                }]
+            }));
+        }
+        "jacobian" | "gradient" | "hessian" => (|| {
+            let e = first()?;
+            let vars = match args.get(1) {
+                Some(v) => var_list(Some(v), name)?,
+                None => {
+                    let mut vs = Vec::new();
+                    vars_of(&e, &mut vs);
+                    vs.sort();
+                    vs
+                }
+            };
+            let fs = mat_parts(&e).map_or_else(|| vec![e.clone()], |m| m.2);
+            if name != "jacobian" && fs.len() != 1 {
+                return Err(format!("{name}: give one expression, not a matrix"));
+            }
+            Ok(match name {
+                "gradient" => mat_new(vars.len(), 1, vars.iter().map(|v| diff(&fs[0], v)).collect()),
+                "hessian" => mat_new(
+                    vars.len(),
+                    vars.len(),
+                    vars.iter().flat_map(|vj| vars.iter().map(move |vi| (vi, vj))).map(|(vi, vj)| diff(&diff(&fs[0], vi), vj)).collect(),
+                ),
+                _ => mat_new(fs.len(), vars.len(), vars.iter().flat_map(|v| fs.iter().map(move |g| diff(g, v))).collect()),
+            })
+        })(),
+        "dsolve" => (|| {
+            if matches!(args.first(), Some(Value::Str(_))) {
+                return Err("dsolve: write the equation with symbols: syms y(t); dsolve(diff(y,t) == -2*y, y(0) == 1)".into());
+            }
+            let eq = first()?;
+            let conds: Vec<Ex> = args[1..].iter().map(to_ex).collect::<R<_>>()?;
+            dsolve(&eq, &conds)
+        })(),
+        "fourier" | "ifourier" => (|| {
+            let e = first()?;
+            let (from, to) = if name == "fourier" { ("t", "w") } else { ("w", "x") };
+            let a = var_arg(args, 1).or_else(|| default_var(&e, &[from, "x", "t"]).filter(|v| v != "1i")).unwrap_or_else(|| from.into());
+            let b = var_arg(args, 2).unwrap_or_else(|| if a == to { "v".into() } else { to.into() });
+            if name == "fourier" { fourier(&e, &a, &b) } else { ifourier(&e, &a, &b) }
+        })(),
+        _ => return None,
+    };
+    Some(out.map(|e| vec![symv(e)]))
 }

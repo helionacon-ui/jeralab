@@ -99,9 +99,27 @@ pub(crate) struct Entry {
 
 pub(crate) enum Dialog {
     Open(Folder),
-    SaveAs { folder: Folder, name: String },
+    SaveAs {
+        folder: Folder,
+        name: String,
+    },
     ConfirmNewModel,
     Help,
+    /// A script asked for a value with `input`: the code waits for it to run again.
+    Input {
+        prompt: String,
+        answer: String,
+        pending: Pending,
+        fresh: bool,
+    },
+}
+
+/// A run that stopped at an `input`: what to run again, from what workspace, with which answers.
+pub(crate) struct Pending {
+    src: String,
+    script: bool,
+    answers: Vec<String>,
+    vars: std::collections::BTreeMap<String, octavecraft_engine::mlang::Value>,
 }
 
 /// What is kept between launches (besides files the user saved).
@@ -261,7 +279,31 @@ impl App {
 
     /// Runs script text in the workspace; its output and error go to the command window.
     pub(crate) fn run_code(&mut self, src: &str, script: bool) -> bool {
+        let vars = self.interp.vars.clone().into_iter().collect();
+        self.run_with(Pending { src: src.to_string(), script, answers: Vec::new(), vars })
+    }
+
+    /// Runs code with the answers given so far to its `input` calls. At an `input` with no
+    /// answer yet the run is undone and the user is asked; the code then runs again from the
+    /// start with that answer too.
+    fn run_with(&mut self, pending: Pending) -> bool {
+        let (src, script) = (pending.src.as_str(), pending.script);
+        let console_len = self.console.len();
+        self.interp.input_answers = pending.answers.iter().cloned().collect();
         let result = self.interp.run(src);
+        if let Err(e) = &result
+            && let Some(at) = e.find(octavecraft_engine::mlang::interp::INPUT_MARK)
+        {
+            let prompt = e[at + octavecraft_engine::mlang::interp::INPUT_MARK.len()..].to_string();
+            self.interp.take_output();
+            self.console.truncate(console_len);
+            self.interp.vars = pending.vars.clone().into_iter().collect();
+            self.dialog = Some(Dialog::Input { prompt, answer: String::new(), pending, fresh: true });
+            return false;
+        }
+        if let Some(name) = self.interp.open_request.take() {
+            self.open_model_by_name(&name);
+        }
         if self.interp.clear_screen {
             self.console.clear();
             self.interp.clear_screen = false;
@@ -279,6 +321,16 @@ impl App {
         };
         self.notice_figures();
         ok
+    }
+
+    /// Shows a model `open_system` asked for: a saved one, or an example.
+    fn open_model_by_name(&mut self, name: &str) {
+        if self.store.list(Folder::Diagrams).iter().any(|n| n == name) {
+            self.open_file(Folder::Diagrams, name);
+        } else if let Some(d) = diagram::examples().into_iter().find(|d| d.name == name) {
+            self.diagram = d;
+            self.after_new_model();
+        }
     }
 
     /// A line typed at the prompt.
@@ -476,6 +528,9 @@ impl App {
         let Some(dialog) = self.dialog.take() else { return };
         let mut keep = true;
         let mut next: Option<Dialog> = None;
+        // The answer to an `input`: Some(Some(text)) accepted, Some(None) cancelled.
+        let mut input_done: Option<Option<String>> = None;
+        let mut input_text: Option<String> = None;
         let modal = egui::Modal::new(Id::unique("dialog")).show(ctx, |ui| {
             ui.set_max_width(440.0);
             match &dialog {
@@ -535,6 +590,27 @@ impl App {
                         }
                     });
                 }
+                Dialog::Input { prompt, answer, fresh, .. } => {
+                    ui.heading("El script pide un dato");
+                    ui.label(RichText::new(if prompt.is_empty() { "input:" } else { prompt.as_str() }).monospace());
+                    let mut a = answer.clone();
+                    let resp = ui.add(egui::TextEdit::singleline(&mut a).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
+                    resp.request_focus();
+                    ui.label(RichText::new("Escribe un número o una expresión, como 5 o [1 2 3].").small().weak());
+                    // The Enter that ran the command is not an answer.
+                    let enter = !*fresh && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    ui.horizontal(|ui| {
+                        if ui.button("Aceptar").clicked() || enter {
+                            input_done = Some(Some(a.clone()));
+                            keep = false;
+                        }
+                        if ui.button("Cancelar").clicked() {
+                            input_done = Some(None);
+                            keep = false;
+                        }
+                    });
+                    input_text = Some(a);
+                }
                 Dialog::Help => {
                     ui.heading("Ayuda");
                     egui::ScrollArea::vertical().max_height(440.0).show(ui, |ui| {
@@ -548,6 +624,19 @@ impl App {
         });
         if modal.should_close() {
             keep = false;
+        }
+        if let Dialog::Input { prompt, pending, .. } = dialog {
+            match input_done {
+                Some(Some(text)) => {
+                    let mut pending = pending;
+                    pending.answers.push(text);
+                    self.run_with(pending);
+                }
+                Some(None) => self.log(EntryKind::Error, "error: input cancelled"),
+                None if keep => self.dialog = Some(Dialog::Input { prompt, answer: input_text.unwrap_or_default(), pending, fresh: false }),
+                None => self.log(EntryKind::Error, "error: input cancelled"),
+            }
+            return;
         }
         if keep {
             self.dialog = Some(next.unwrap_or(dialog));

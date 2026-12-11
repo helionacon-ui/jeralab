@@ -14,7 +14,6 @@ use crate::control::{Sys, freq, trim, warn};
 pub const NAMES: &[&str] = &[
     "pid",
     "pidstd",
-    "pidtune",
     "sigma",
     "rlocfind",
     "gensig",
@@ -53,14 +52,8 @@ pub const NAMES: &[&str] = &[
     "rltool",
     "controlSystemDesigner",
     "stepDataOptions",
-    "mesh",
-    "surf",
-    "surfc",
-    "meshc",
     "contour",
     "contourf",
-    "plot3",
-    "waterfall",
     "type",
     "cd",
     "diary",
@@ -953,9 +946,7 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
             super::builtins::call(it, "rlocus", &systems, 0)
         }
         "print" | "saveas" => Err(format!("{f}: figures can't be saved to a file yet; take a screenshot of the plot")),
-        "mesh" | "surf" | "surfc" | "meshc" | "contour" | "contourf" | "plot3" | "waterfall" => {
-            Err(format!("{f}: plots in three dimensions aren't available yet"))
-        }
+        "contour" | "contourf" => Err(format!("{f}: plots in three dimensions aren't available yet")),
         "cd" | "diary" | "edit" | "open" => Err(format!("{f}: not available in the app; scripts and models open from the folder panel")),
         _ => Err(format!("'{name}' is not defined")),
     }

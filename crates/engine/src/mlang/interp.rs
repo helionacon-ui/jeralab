@@ -72,6 +72,8 @@ pub struct Axes {
     pub ylim: Option<(f64, f64)>,
     /// Same scale on both axes (`axis equal`, pole-zero maps).
     pub equal: bool,
+    /// A drawing with no scales of its own (a view of three dimensions): no ticks or grid.
+    pub bare: bool,
     /// Text placed on the plot.
     pub notes: Vec<(f64, f64, String)>,
 }
@@ -136,6 +138,12 @@ pub struct Interp {
     pub(crate) tic: Option<std::time::Instant>,
     /// The folder `save`, `load` and `csvread` use; None where there are no files.
     pub data_dir: Option<std::path::PathBuf>,
+    /// Block models loaded by `sim`, `open_system` and `set_param`, by name.
+    pub models: std::collections::HashMap<String, crate::diagram::Diagram>,
+    /// The model `open_system` asked to show; the app takes it.
+    pub open_request: Option<String>,
+    /// What the user answered to each `input` of the script being run, in order.
+    pub input_answers: std::collections::VecDeque<String>,
     steps: u64,
     depth: usize,
 }
@@ -195,6 +203,9 @@ impl Interp {
             long_format: false,
             tic: None,
             data_dir: None,
+            models: std::collections::HashMap::new(),
+            open_request: None,
+            input_answers: std::collections::VecDeque::new(),
             steps: 0,
             depth: 0,
         }
@@ -400,11 +411,32 @@ impl Interp {
                 let mut outs = self.call_function(name, Vec::new(), 0)?;
                 Ok(if outs.is_empty() { None } else { Some(outs.remove(0)) })
             }
+            Expr::Index(base, args) if matches!(&**base, Expr::Field(..)) => {
+                // r.plot(q) as a statement: a method that may give nothing.
+                if let Expr::Field(object, method) = &**base {
+                    let o = self.eval(object, &[])?;
+                    if let Some(class) = class_of(&o, method) {
+                        let mut vals = vec![o];
+                        vals.extend(self.eval_args(args)?);
+                        let mut outs = builtins::call(self, &format!("{class}.{method}"), &vals, 0)?;
+                        return Ok(if outs.is_empty() { None } else { Some(outs.remove(0)) });
+                    }
+                }
+                self.eval(e, &[]).map(Some)
+            }
             _ => self.eval(e, &[]).map(Some),
         }
     }
 
     pub(crate) fn show(&mut self, name: &str, v: &Value) {
+        // An object shows itself.
+        if class_of(v, "display").is_some_and(|c| c == "SerialLink") {
+            self.out.push_str(&format!("{name} =\n\n"));
+            if builtins::call(self, "SerialLink.display", std::slice::from_ref(v), 0).is_ok() {
+                self.out.push('\n');
+                return;
+            }
+        }
         let text = super::display::show(name, v, self.long_format);
         self.out.push_str(&text);
     }
@@ -515,6 +547,16 @@ impl Interp {
                     return self.assign_path(base, rest, rhs);
                 }
                 match (base, rhs) {
+                    // L(2) = Link(…): objects are kept in a cell, one per position.
+                    (base @ (None | Some(Value::Cell(_))), rhs @ Value::Struct(_)) => {
+                        let mut cl = match base {
+                            Some(Value::Cell(cl)) => *cl,
+                            _ => Cell { rows: 0, cols: 0, items: Vec::new() },
+                        };
+                        let k = self.cell_position(&cl, idx)?;
+                        cell_set(&mut cl, k, rhs);
+                        Ok(Value::Cell(Box::new(cl)))
+                    }
                     (Some(Value::Cell(cl)), Value::Cell(r)) => {
                         let mut cl = *cl;
                         let k = self.cell_position(&cl, idx)?;
@@ -840,6 +882,10 @@ impl Interp {
             }
             Expr::Field(base, f) => {
                 let b = self.eval(base, end_stack)?;
+                if let Some(class) = class_of(&b, f) {
+                    let mut outs = builtins::call(self, &format!("{class}.{f}"), &[b], 1)?;
+                    return Ok(if outs.is_empty() { Value::Num(Matrix::empty()) } else { outs.remove(0) });
+                }
                 field(&b, f)?
             }
             Expr::CellIndex(base, args) => {
@@ -858,6 +904,16 @@ impl Interp {
                 }
             }
             Expr::Index(base, args) => {
+                // r.fkine(q): a method of an object made by a function like SerialLink.
+                if let Expr::Field(object, method) = &**base {
+                    let o = self.eval(object, end_stack)?;
+                    if let Some(class) = class_of(&o, method) {
+                        let mut vals = vec![o];
+                        vals.extend(self.eval_args(args)?);
+                        let mut outs = builtins::call(self, &format!("{class}.{method}"), &vals, 1)?;
+                        return Ok(if outs.is_empty() { Value::Num(Matrix::empty()) } else { outs.remove(0) });
+                    }
+                }
                 let b = self.eval(base, end_stack)?;
                 if let Value::Func(_) = b {
                     let vals = self.eval_args(args)?;
@@ -992,6 +1048,18 @@ fn cell_picks(cl: &Cell, idx: &[Index]) -> R<Vec<usize>> {
             Ok(out)
         }
         _ => Err("cells take one or two indices".into()),
+    }
+}
+
+/// The class of an object (a struct made by a constructor) when `name` is not one of its fields,
+/// so it must be a method.
+fn class_of(v: &Value, name: &str) -> Option<String> {
+    match v {
+        Value::Struct(f) if f.get(name).is_none() => match f.get("class__") {
+            Some(Value::Str(c)) => Some(c.clone()),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -1476,6 +1544,9 @@ pub(crate) fn index(m: &Matrix, idx: &[Index]) -> R<Matrix> {
         }
     }
 }
+
+/// Starts the error an `input` gives when it has no answer yet; the prompt follows it.
+pub const INPUT_MARK: &str = "\u{1}input:";
 
 pub(crate) fn assign_index(m: &mut Matrix, idx: &[Index], rhs: &Matrix) -> R<()> {
     // Deleting: A(i) = [] or A(:, j) = []

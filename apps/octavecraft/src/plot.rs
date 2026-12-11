@@ -56,7 +56,7 @@ fn bounds(axes: &Axes) -> ((f64, f64), (f64, f64)) {
     // Guides (grids, asymptotes) don't decide the range unless there is nothing else.
     // In the complex plane (equal axes) the unit circle and grids do frame the plot.
     let any_data = axes.series.iter().any(|s| !s.guide && !s.x.is_empty());
-    for s in axes.series.iter().filter(|s| !s.guide || !any_data || (axes.equal && s.dashed)) {
+    for s in axes.series.iter().filter(|s| !s.guide || !any_data || axes.bare || (axes.equal && s.dashed)) {
         for (&x, &y) in s.x.iter().zip(&s.y) {
             let (x, y) = (tx(x, axes.xlog), tx(y, axes.ylog));
             if x.is_finite() && y.is_finite() {
@@ -239,7 +239,8 @@ pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes) {
     };
     let nx = (area.width() / 90.0).max(2.0) as usize;
     let ny = (area.height() / 50.0).max(2.0) as usize;
-    for (pos, val, major) in axis_ticks(xr.0, xr.1, axes.xlog, nx) {
+    // A view of three dimensions draws its own box: no ticks, grid or frame of the flat chart.
+    for (pos, val, major) in axis_ticks(xr.0, xr.1, axes.xlog, nx).into_iter().filter(|_| !axes.bare) {
         let x = area.left() + ((pos - xr.0) / (xr.1 - xr.0)) as f32 * area.width();
         if axes.grid {
             painter.line_segment([pos2(x, area.top()), pos2(x, area.bottom())], Stroke::new(if major { 1.0 } else { 0.5 }, pal.grid));
@@ -249,7 +250,7 @@ pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes) {
             painter.text(pos2(x, area.bottom() + 6.0), Align2::CENTER_TOP, label(val), small.clone(), pal.text_dim);
         }
     }
-    for (pos, val, major) in axis_ticks(yr.0, yr.1, axes.ylog, ny) {
+    for (pos, val, major) in axis_ticks(yr.0, yr.1, axes.ylog, ny).into_iter().filter(|_| !axes.bare) {
         let y = area.bottom() - ((pos - yr.0) / (yr.1 - yr.0)) as f32 * area.height();
         if axes.grid {
             painter.line_segment([pos2(area.left(), y), pos2(area.right(), y)], Stroke::new(if major { 1.0 } else { 0.5 }, pal.grid));
@@ -259,7 +260,9 @@ pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes) {
             painter.text(pos2(area.left() - 6.0, y), Align2::RIGHT_CENTER, label(val), small.clone(), pal.text_dim);
         }
     }
-    painter.rect_stroke(area, 0.0, Stroke::new(1.0, pal.axis), egui::StrokeKind::Inside);
+    if !axes.bare {
+        painter.rect_stroke(area, 0.0, Stroke::new(1.0, pal.axis), egui::StrokeKind::Inside);
+    }
     if !axes.title.is_empty() {
         painter.text(pos2(rect.center().x, rect.top() + 8.0), Align2::CENTER_TOP, &axes.title, FontId::proportional(15.0), pal.text);
     }

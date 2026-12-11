@@ -146,7 +146,7 @@ pub fn show(name: &str, v: &Value, long: bool) -> String {
         }
         Value::Func(_) => format!("{name} =\n\n{v}\n\n"),
         Value::Sys(sys) => format!("{name} =\n{sys}\n"),
-        Value::Sym(e) => format!("{name} =\n\n  {e}\n\n"),
+        Value::Sym(e) => format!("{name} =\n\n  {}\n\n", e.to_string().replace('\n', "\n  ")),
     }
 }
 

@@ -107,6 +107,8 @@ pub const NAMES: &[&str] = &[
     "func2str",
     "str2func",
     "ode45",
+    "ode23s",
+    "ode23t",
     "ode23",
     "ode15s",
     "ode113",
@@ -1540,7 +1542,7 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Optio
                 let rows = if dim == 1 { items.iter().map(|v| vec![v.clone()]).collect() } else { vec![items.to_vec()] };
                 Ok(vec![concat(rows)?])
             }
-            "ode45" | "ode23" | "ode15s" | "ode113" => {
+            "ode45" | "ode23" | "ode15s" | "ode113" | "ode23s" | "ode23t" => {
                 let fv = args.first().ok_or(format!("{f}(@(t,y) …, tspan, y0)"))?.clone();
                 let tspan = arg_m(args, 1, f)?;
                 let y0 = arg_m(args, 2, f)?;
@@ -1637,7 +1639,21 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Optio
             "db2mag" => Ok(nm(arg_m(args, 0, f)?.map(|v| 10f64.powf(v / 20.0)))),
             "wrapTo180" => Ok(nm(arg_m(args, 0, f)?.map(|v| (v + 180.0).rem_euclid(360.0) - 180.0))),
             "wrapToPi" => Ok(nm(arg_m(args, 0, f)?.map(|v| (v + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI))),
-            "input" | "keyboard" => Err("input() is not available in the app: set the value in the script instead".into()),
+            "input" => {
+                // The app asks the user and runs the script again with the answer in the queue.
+                let prompt = arg_str(args, 0).unwrap_or_default();
+                let Some(answer) = it.input_answers.pop_front() else {
+                    return Err(format!("{}{prompt}", super::interp::INPUT_MARK));
+                };
+                if args.len() > 1 {
+                    return Ok(vec![Value::Str(answer)]);
+                }
+                if answer.trim().is_empty() {
+                    return Ok(nm(Matrix::empty()));
+                }
+                it.eval_value(&answer).map(|v| vec![v]).map_err(|e| format!("input: {e}"))
+            }
+            "keyboard" => Err("keyboard: not available in the app".into()),
             "pause" | "drawnow" | "beep" => Ok(Vec::new()),
             "eig" => {
                 if let (Some(Value::Num(a)), Some(Value::Num(bm))) = (args.first(), args.get(1)) {

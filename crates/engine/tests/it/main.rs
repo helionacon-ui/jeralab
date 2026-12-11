@@ -420,3 +420,89 @@ fn saved_variables_come_back() {
     assert!(dir.join("fuera.mat").exists());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+fn shown(it: &Interp, name: &str) -> String {
+    it.vars.get(name).map(ToString::to_string).unwrap_or_default()
+}
+
+#[test]
+fn distributions_and_tests_match_the_tables() {
+    let it = run(
+        "a = normcdf(1.96); b = norminv(0.975); c = tinv(0.975, 9); d = chi2inv(0.95, 3); e = finv(0.95, 3, 10); f = binopdf(3, 10, 0.2); g = poisscdf(2, 4); x = [2 4 4 5 7 8]; [h, p] = ttest(x, 4); q = prctile(x, 50); r = corrcoef(1:5, [2.1 3.9 6.2 7.8 10.1]);",
+    );
+    for (name, want) in
+        [("a", 0.975), ("b", 1.96), ("c", 2.2622), ("d", 7.8147), ("e", 3.7083), ("f", 0.2013), ("g", 0.2381), ("p", 0.3144), ("q", 4.5)]
+    {
+        assert!((num(&it, name)[0] - want).abs() < 2e-4, "{name} = {} and not {want}", num(&it, name)[0]);
+    }
+    assert!((num(&it, "r")[1] - 0.9987).abs() < 1e-4);
+}
+
+#[test]
+fn linear_programs_reach_the_best_corner() {
+    let it = run("x = linprog([-1 -1], [1 2; 3 1], [4; 6]); y = linprog([-1; -2], [1 1; 1 -1], [4; 2], [], [], [0; 0]);");
+    assert!(close(num(&it, "x")[0], 1.6) && close(num(&it, "x")[1], 1.2));
+    assert!(close(num(&it, "y")[0], 0.0) && close(num(&it, "y")[1], 4.0));
+}
+
+#[test]
+fn a_two_link_arm_goes_there_and_back() {
+    let it = run(
+        "L(1) = Link([0 0 1 0]); L(2) = Link([0 0 1 0]); r = SerialLink(L, 'name', '2R'); T = r.fkine([0 pi/2]); q = r.ikine(T, 'q0', [0 1], 'mask', [1 1 0 0 0 0]); J = r.jacob0([0 pi/2]); R = rotz(90, 'deg'); a = tr2rpy(rpy2tr(0.1, 0.2, 0.3)); [s, sd] = jtraj([0 0], [1 2], 11);",
+    );
+    let t = num(&it, "T");
+    // Column-major: the tool is at (1, 1, 0), turned a quarter about z.
+    assert!(close(t[12], 1.0) && close(t[13], 1.0) && close(t[0], 0.0) && close(t[1], 1.0));
+    let q = num(&it, "q");
+    assert!(q[0].abs() < 1e-6 && (q[1] - std::f64::consts::FRAC_PI_2).abs() < 1e-6);
+    assert_eq!(num(&it, "J")[..2], [-1.0, 1.0]);
+    assert!(close(num(&it, "R")[1], 1.0));
+    assert!(close(num(&it, "a")[0], 0.1) && close(num(&it, "a")[2], 0.3));
+    let s = num(&it, "s");
+    assert!(close(s[10], 1.0) && close(s[21], 2.0) && close(s[5], 0.5));
+}
+
+#[test]
+fn the_puma_reaches_the_pose_its_inverse_is_asked_for() {
+    let it = run("mdl_puma560; T = p560.fkine(qn); q = p560.ikine(T); e = norm(p560.fkine(q) - T); z = p560.fkine(qz);");
+    assert!(num(&it, "e")[0] < 1e-6);
+    assert!((num(&it, "z")[12] - 0.4521).abs() < 1e-4);
+}
+
+#[test]
+fn differential_equations_and_symbolic_matrices() {
+    let it = run(
+        "syms t y(t) x s; a = dsolve(diff(y,t) == -2*y, y(0) == 1); b = dsolve(diff(y,t) == -2*y); Dy = diff(y,t); c = dsolve(diff(y,t,2) + 3*diff(y,t) + 2*y == 1, y(0) == 0, Dy(0) == 0); c1 = double(subs(c, t, 50)); syms u v; H = hessian(u^2*v + v^3, [u v]); h = H(2,2); A = [0 1; -2 -3]; P = inv(s*eye(2) - A); p = P(1,2); F = fourier(exp(-t^2));",
+    );
+    assert_eq!(shown(&it, "a"), "exp(-2*t)");
+    assert_eq!(shown(&it, "b"), "C1*exp(-2*t)");
+    assert!(close(num(&it, "c1")[0], 0.5));
+    assert_eq!(shown(&it, "h"), "6*v");
+    assert_eq!(shown(&it, "p"), "1/(s^2 + 3*s + 2)");
+    assert!(shown(&it, "F").contains("sqrt(pi)"));
+}
+
+#[test]
+fn an_automatic_pi_removes_the_steady_error() {
+    let it = run("G = tf(10, [1 3 2]); C = pidtune(G, 'PI'); T = feedback(C*G, 1); k = dcgain(T); ok = isstable(T); [Gm, Pm] = margin(C*G);");
+    assert!(close(num(&it, "k")[0], 1.0) && num(&it, "ok")[0] == 1.0);
+    assert!((num(&it, "Pm")[0] - 60.0).abs() < 8.0, "phase margin {}", num(&it, "Pm")[0]);
+}
+
+#[test]
+fn input_takes_its_answers_in_order_and_asks_when_there_are_none() {
+    let mut it = Interp::new();
+    it.input_answers = ["3".to_string(), "[1 2]".to_string()].into_iter().collect();
+    it.run("a = input('a: '); b = input('b: ');").unwrap();
+    assert_eq!(num(&it, "a"), [3.0]);
+    assert_eq!(num(&it, "b"), [1.0, 2.0]);
+    let err = it.run("c = input('c: ');").unwrap_err();
+    assert!(err.contains(octavecraft_engine::mlang::interp::INPUT_MARK) && err.ends_with("c: "));
+}
+
+#[test]
+fn a_model_runs_from_a_script() {
+    let it = run("out = sim('lazo_pid', 'StopTime', '5'); t = out.tout; y = out.simout; n = numel(t);");
+    assert!(num(&it, "n")[0] > 10.0 && close(*num(&it, "t").last().unwrap(), 5.0));
+    assert_eq!(num(&it, "y").len() % num(&it, "t").len(), 0);
+}

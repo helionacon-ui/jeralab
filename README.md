@@ -10,7 +10,11 @@ Galaxy Tab S9 FE), escrito en Rust con egui. No necesita conexión ni permisos.
 | **Ventana de comandos** | Indicador `>>`, salida con el formato habitual (`x = 5`, matrices en columnas, `error: …`), historial, y al lado el espacio de trabajo (nombre, valor, clase) y la carpeta actual. |
 | **Gráficas** | Figuras con `subplot`, escalas logarítmicas, marcadores, `stem`/`stairs`, leyendas; arrastrar, pellizcar, doble toque. Cada figura y cada osciloscopio tiene su ventana (pestañas en el móvil) con ajustes: color, grosor y nombre de cada línea, límites y escala de los ejes, rejilla y títulos. |
 
-### Funciones de control y de la carrera
+### Comandos por asignatura
+
+Además de lo de control: estadística (`mean`, `std`, `prctile`, `normcdf`, `tinv`, `binopdf`, `ttest`, `anova1`, `fitlm`, `boxplot`…), álgebra y cálculo simbólico (`det`, `inv`, `jacobian`, `hessian`, `dsolve`, `fourier`, matrices simbólicas), `linprog`, gráficas 3D (`plot3`, `mesh`, `surf`), `input`, robótica al estilo de los libros (`rotx`, `transl`, `Link`, `SerialLink`, `fkine`, `ikine`, `jacob0`, `jtraj`, `ctraj`, `mdl_puma560`), `pidtune` con regla propia y `sim`/`set_param` sobre los modelos guardados en la app.
+
+## Funciones de control y de la carrera
 
 | Tema | Funciones |
 |---|---|

@@ -35,7 +35,7 @@ pub struct Token {
 const OPS: [&str; 24] =
     [".*", ".^", "./", ".\\", ".'", "==", "~=", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "\\", "^", "<", ">", "&", "|", "~", ":"];
 
-const RAW_COMMANDS: [&str; 12] = ["help", "doc", "which", "lookfor", "load", "save", "print", "type", "cd", "diary", "edit", "open"];
+const RAW_COMMANDS: [&str; 13] = ["syms", "help", "doc", "which", "lookfor", "load", "save", "print", "type", "cd", "diary", "edit", "open"];
 
 fn ends_value(t: Option<&Tok>) -> bool {
     matches!(t, Some(Tok::Num(_) | Tok::Imag(_) | Tok::Str(_) | Tok::Ident(_) | Tok::RParen | Tok::RBracket | Tok::RBrace | Tok::Op("'" | ".'")))
