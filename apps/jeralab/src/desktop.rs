@@ -54,7 +54,7 @@ fn big(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
 }
 
 fn white() -> egui::Frame {
-    egui::Frame::new().fill(Color32::WHITE).inner_margin(egui::Margin::same(6))
+    egui::Frame::new().fill(crate::theme::palette(false).panel).inner_margin(egui::Margin::same(6))
 }
 
 fn plain(fill: Color32) -> egui::Frame {
@@ -72,7 +72,7 @@ impl App {
         if self.compact {
             // The keyboard leaves little room: only the part being typed in, with its title.
             let commands = self.top_tab == TopTab::None || self.typing == Typing::Prompt;
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(crate::theme::palette(false).panel)).show(ui, |ui| {
                 if commands {
                     header(ui, "Ventana de comandos");
                     white().show(ui, |ui| self.command_window(ui));
@@ -87,23 +87,29 @@ impl App {
         }
         egui::Panel::top("toolbar").frame(egui::Frame::new().fill(pal.chrome)).show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").frame(plain(pal.chrome)).show(ui, |ui| self.status_bar(ui));
-        egui::Panel::left("left").resizable(true).default_size(230.0).frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| {
-            header(ui, "Carpeta actual");
-            egui::ScrollArea::vertical().id_salt("files").auto_shrink([false, false]).show(ui, |ui| {
-                white().show(ui, |ui| self.folder_panel(ui));
-            });
-        });
-        egui::Panel::right("right").resizable(true).default_size(250.0).frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| {
-            let half = ui.available_height() * 0.55;
-            header(ui, "Espacio de trabajo");
-            egui::ScrollArea::vertical().id_salt("ws").max_height(half - 30.0).auto_shrink([false, false]).show(ui, |ui| {
-                white().show(ui, |ui| self.workspace_panel(ui));
-            });
-            header(ui, "Historial de comandos");
-            white().show(ui, |ui| self.history_panel(ui));
-        });
+        egui::Panel::left("left").resizable(true).default_size(230.0).frame(egui::Frame::new().fill(crate::theme::palette(false).panel)).show(
+            ui,
+            |ui| {
+                header(ui, "Carpeta actual");
+                egui::ScrollArea::vertical().id_salt("files").auto_shrink([false, false]).show(ui, |ui| {
+                    white().show(ui, |ui| self.folder_panel(ui));
+                });
+            },
+        );
+        egui::Panel::right("right").resizable(true).default_size(250.0).frame(egui::Frame::new().fill(crate::theme::palette(false).panel)).show(
+            ui,
+            |ui| {
+                let half = ui.available_height() * 0.55;
+                header(ui, "Espacio de trabajo");
+                egui::ScrollArea::vertical().id_salt("ws").max_height(half - 30.0).auto_shrink([false, false]).show(ui, |ui| {
+                    white().show(ui, |ui| self.workspace_panel(ui));
+                });
+                header(ui, "Historial de comandos");
+                white().show(ui, |ui| self.history_panel(ui));
+            },
+        );
         if self.top_tab == TopTab::None {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(crate::theme::palette(false).panel)).show(ui, |ui| {
                 header(ui, "Ventana de comandos");
                 white().show(ui, |ui| self.command_window(ui));
             });
@@ -115,12 +121,12 @@ impl App {
             .default_size(h * 0.38)
             .min_size(110.0)
             .max_size((h - 120.0).max(110.0))
-            .frame(egui::Frame::new().fill(Color32::WHITE))
+            .frame(egui::Frame::new().fill(crate::theme::palette(false).panel))
             .show(ui, |ui| {
                 header(ui, "Ventana de comandos");
                 white().show(ui, |ui| self.command_window(ui));
             });
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(crate::theme::palette(false).panel)).show(ui, |ui| {
             egui::Frame::new().fill(pal.header).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.set_width(ui.available_width());
@@ -173,7 +179,7 @@ impl App {
             });
             egui::Panel::bottom("status").frame(plain(pal.chrome)).show(ui, |ui| self.status_bar(ui));
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::WHITE)).show(ui, |ui| match self.page {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(crate::theme::palette(false).panel)).show(ui, |ui| match self.page {
             Page::Commands => {
                 header(ui, "Ventana de comandos");
                 white().show(ui, |ui| self.command_window(ui));
@@ -243,7 +249,7 @@ impl App {
                 }
             });
         });
-        egui::Frame::new().fill(Color32::WHITE).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
+        egui::Frame::new().fill(crate::theme::palette(false).panel).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(format!("Carpeta:  {}", self.store.root.display())).size(12.5).color(pal.text));
         });
@@ -454,7 +460,10 @@ impl App {
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for name in &sugg {
-                            if ui.add(egui::Button::new(RichText::new(name).monospace().color(pal.accent)).fill(Color32::WHITE)).clicked() {
+                            if ui
+                                .add(egui::Button::new(RichText::new(name).monospace().color(pal.accent)).fill(crate::theme::palette(false).panel))
+                                .clicked()
+                            {
                                 let keep = self.input.len() - word.len();
                                 self.input.truncate(keep);
                                 self.input.push_str(name);

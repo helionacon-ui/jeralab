@@ -457,7 +457,7 @@ impl App {
                     for id in &all {
                         let on = self.active_plot == Some(*id);
                         let text = RichText::new(self.plot_title(*id)).color(if on { Color32::WHITE } else { pal.text });
-                        if ui.add(egui::Button::new(text).fill(if on { pal.accent } else { Color32::WHITE })).clicked() {
+                        if ui.add(egui::Button::new(text).fill(if on { pal.accent } else { pal.panel })).clicked() {
                             self.active_plot = Some(*id);
                         }
                     }

@@ -183,6 +183,8 @@ struct Saved {
     page: Page,
     #[serde(default)]
     top_tab: TopTab,
+    #[serde(default)]
+    dark: bool,
 }
 
 const WELCOME_SCRIPT: &str = "% Script de ejemplo: pulsa «Ejecutar» (o F5).
@@ -258,7 +260,7 @@ pub struct App {
     pub(crate) dialog: Option<Dialog>,
     platform: Box<dyn Platform>,
     keyboard_shown: bool,
-    styled_for: Option<bool>,
+    styled_for: Option<(bool, bool)>,
     pub(crate) touch: bool,
 }
 
@@ -336,6 +338,7 @@ impl App {
             styled_for: None,
             touch: cfg!(target_os = "android"),
         };
+        theme::set_dark(saved.dark);
         app.run_startup_env();
         app.undo_base = app.diagram.clone();
         app
@@ -994,6 +997,18 @@ impl App {
                     let pal = theme::palette(false);
                     ui.heading("Ayuda");
                     ui.label(egui::RichText::new(format!("JeraMath {} · build {}", env!("CARGO_PKG_VERSION"), BUILD)).small().color(pal.text_dim));
+                    // Theme: light or dark.
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Tema:");
+                        let dark = theme::dark_mode();
+                        if ui.selectable_label(!dark, "☀ Claro").clicked() {
+                            theme::set_dark(false);
+                        }
+                        if ui.selectable_label(dark, "🌙 Oscuro").clicked() {
+                            theme::set_dark(true);
+                        }
+                    });
                     // Ask about a command, like MATLAB's help: type a name, see how it is used.
                     ui.add_space(4.0);
                     ui.label(egui::RichText::new("Pregunta por un comando (como «help» en MATLAB):").strong());
@@ -1013,7 +1028,10 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 for n in &sugg {
                                     if ui
-                                        .add(egui::Button::new(egui::RichText::new(n).monospace().color(pal.accent)).fill(egui::Color32::WHITE))
+                                        .add(
+                                            egui::Button::new(egui::RichText::new(n).monospace().color(pal.accent))
+                                                .fill(crate::theme::palette(false).panel),
+                                        )
                                         .clicked()
                                     {
                                         self.help_query = n.clone();
@@ -1023,7 +1041,7 @@ impl App {
                         }
                         let text = jeralab_engine::mlang::builtins_x::help_text(&self.interp, &self.help_query);
                         egui::Frame::new()
-                            .fill(egui::Color32::WHITE)
+                            .fill(crate::theme::palette(false).panel)
                             .stroke(egui::Stroke::new(1.0, pal.header))
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::same(8))
@@ -1259,9 +1277,10 @@ pub fn back_is_escape(raw: &mut egui::RawInput) {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let touch = cfg!(target_os = "android") || ctx.input(|i| i.any_touches());
-        if self.styled_for != Some(touch) {
+        let look = (touch, theme::dark_mode());
+        if self.styled_for != Some(look) {
             theme::apply(ctx, touch);
-            self.styled_for = Some(touch);
+            self.styled_for = Some(look);
             self.touch = touch;
         }
         self.handle_back(ctx);
@@ -1336,6 +1355,7 @@ impl eframe::App for App {
             history: self.history.clone(),
             page: self.page,
             top_tab: self.top_tab,
+            dark: theme::dark_mode(),
         };
         eframe::set_value(storage, SAVE_KEY, &saved);
     }

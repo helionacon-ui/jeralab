@@ -205,7 +205,7 @@ impl App {
                 for i in 0..n {
                     let on = i == self.current;
                     let name = if on { self.script_name.clone() } else { self.tabs[i].name.clone() };
-                    let fill = if on { pal.accent } else { egui::Color32::WHITE };
+                    let fill = if on { pal.accent } else { crate::theme::palette(false).panel };
                     let fg = if on { egui::Color32::WHITE } else { pal.text };
                     if ui.add(egui::Button::new(RichText::new(format!("{name}.m")).color(fg)).fill(fill)).clicked() {
                         action = Some(TabAction::Switch(i));
@@ -235,7 +235,12 @@ impl App {
                     egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(6, 3)).show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             for name in &sugg {
-                                if ui.add(egui::Button::new(RichText::new(name).monospace().color(pal.accent)).fill(egui::Color32::WHITE)).clicked() {
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new(name).monospace().color(pal.accent)).fill(crate::theme::palette(false).panel),
+                                    )
+                                    .clicked()
+                                {
                                     let mut chars: Vec<char> = self.script.chars().collect();
                                     chars.splice(start..cursor, name.chars());
                                     self.script = chars.into_iter().collect();

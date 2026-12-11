@@ -150,7 +150,7 @@ impl App {
             egui::Panel::left("library")
                 .resizable(false)
                 .default_size(if wide { 190.0 } else { 170.0 })
-                .frame(egui::Frame::new().fill(Color32::WHITE))
+                .frame(egui::Frame::new().fill(crate::theme::palette(false).panel))
                 .show(ui, |ui| {
                     crate::desktop::header(ui, "Biblioteca de bloques");
                     egui::ScrollArea::vertical().id_salt("library").auto_shrink([false, false]).show(ui, |ui| {
@@ -187,7 +187,7 @@ impl App {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kind.title()));
                 let painter = ui.painter_at(rect);
                 let lit = resp.hovered() || resp.has_focus();
-                painter.rect_filled(rect, 5.0, if resp.is_pointer_button_down_on() { pal.header } else { Color32::WHITE });
+                painter.rect_filled(rect, 5.0, if resp.is_pointer_button_down_on() { pal.header } else { pal.panel });
                 painter.rect_stroke(rect, 5.0, egui::Stroke::new(1.0, if lit { pal.accent } else { pal.header }), egui::StrokeKind::Inside);
                 let mini = egui::Rect::from_min_size(rect.min + egui::vec2(5.0, 5.0), egui::vec2(50.0, 28.0));
                 crate::canvas::kind_symbol(&painter, kind, mini);

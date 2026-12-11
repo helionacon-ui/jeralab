@@ -761,7 +761,7 @@ pub(crate) fn ui(ui: &mut egui::Ui, subject: &mut usize, example: &mut usize) ->
         ui.add_space(4.0);
         ui.label(RichText::new(p.about).color(pal.text));
         egui::Frame::new()
-            .fill(Color32::WHITE)
+            .fill(crate::theme::palette(false).panel)
             .stroke(egui::Stroke::new(1.0, pal.header))
             .corner_radius(4.0)
             .inner_margin(egui::Margin::same(8))
@@ -789,9 +789,12 @@ pub(crate) fn ui(ui: &mut egui::Ui, subject: &mut usize, example: &mut usize) ->
     }
     let e = &s.examples[(*example).min(s.examples.len() - 1)];
     ui.add_space(4.0);
-    egui::Frame::new().fill(Color32::WHITE).stroke(egui::Stroke::new(1.0, pal.header)).corner_radius(4.0).inner_margin(egui::Margin::same(8)).show(
-        ui,
-        |ui| {
+    egui::Frame::new()
+        .fill(crate::theme::palette(false).panel)
+        .stroke(egui::Stroke::new(1.0, pal.header))
+        .corner_radius(4.0)
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| {
             ui.set_width(ui.available_width());
             egui::ScrollArea::both()
                 .id_salt("example")
@@ -809,8 +812,7 @@ pub(crate) fn ui(ui: &mut egui::Ui, subject: &mut usize, example: &mut usize) ->
                         ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend).selectable(true));
                     }
                 });
-        },
-    );
+        });
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         if icons::wide(ui, Icon::Run, "Ejecutar en la ventana de comandos", false).clicked() {
