@@ -125,7 +125,7 @@ fn push<'a>(src: &'a str, out: &mut Vec<(Tone, &'a str)>, tone: Tone, a: usize, 
     *plain_from = z;
 }
 
-fn job(src: &str, font: &FontId) -> LayoutJob {
+pub(crate) fn job(src: &str, font: &FontId) -> LayoutJob {
     let pal = theme::palette(false);
     let mut job = LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;

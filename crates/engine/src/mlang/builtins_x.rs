@@ -60,6 +60,9 @@ pub const NAMES: &[&str] = &[
     "edit",
     "open",
     "magic",
+    "demo",
+    "ejemplos",
+    "examples",
 ];
 
 /// One line of help for the functions people ask about most (shown in Spanish, as the app is).
@@ -821,6 +824,10 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
                 return Err("magic: only odd sizes and multiples of 4 are available".into());
             }
             Ok(nm(m))
+        }
+        "demo" | "ejemplos" | "examples" => {
+            it.show_examples = true;
+            Ok(Vec::new())
         }
         "hasdelay" => Ok(vec![Value::Num(Matrix::logical(1, 1, vec![f64::from(need_sys(args, 0, f)?.delay != 0.0)]))]),
         "get" => {

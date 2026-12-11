@@ -1,0 +1,598 @@
+//! Help by example: for each subject of the degree, short sessions of commands as they are typed
+//! at the prompt, each with what it does. An example can be run (its commands go through the
+//! command window one by one, as if typed) or sent to the editor as a script.
+
+use egui::{Color32, RichText};
+
+use crate::icons::{self, Icon};
+use crate::theme;
+
+/// One command and what it does.
+pub(crate) type Line = (&'static str, &'static str);
+
+pub(crate) struct Example {
+    pub title: &'static str,
+    pub lines: &'static [Line],
+}
+
+pub(crate) struct Subject {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub examples: &'static [Example],
+}
+
+pub(crate) enum Action {
+    Run,
+    Edit,
+    Close,
+}
+
+pub(crate) const SUBJECTS: &[Subject] = &[
+    Subject {
+        name: "Básicos",
+        about: "Lo que aparece en cualquier práctica: vectores, matrices, bucles, funciones y gráficas.",
+        examples: &[
+            Example {
+                title: "Vectores y matrices",
+                lines: &[
+                    ("x = 0:0.25:1", "vector: empieza en 0, suma 0,25, para en 1"),
+                    ("t = linspace(0,1,5)", "5 puntos repartidos entre 0 y 1"),
+                    ("A = [1 2; 3 4]", "matriz 2x2: el ; salta de fila"),
+                    ("A'", "traspuesta"),
+                    ("A.*A", "con punto: casilla a casilla"),
+                    ("A*A", "sin punto: producto de matrices"),
+                    ("[f,c] = size(A)", "filas y columnas"),
+                    ("idx = find([0.2 0.5 0.95 1] > 0.9, 1)", "posición del primer valor > 0,9"),
+                ],
+            },
+            Example {
+                title: "Bucles, condiciones y funciones",
+                lines: &[
+                    ("f = @(x) x.^2 - 3;", "función anónima; el ; oculta la salida"),
+                    ("f(2)", "la evalúa en x = 2"),
+                    ("s = 0; for k = 1:10, s = s + k; end, s", "suma 1 + 2 + … + 10"),
+                    ("n = 0; while 2^n < 1000, n = n + 1; end, n", "primera potencia de 2 que pasa de 1000"),
+                    ("if mod(n,2) == 0, disp('par'), else, disp('impar'), end", "condición"),
+                    ("fprintf('V = %.2f V\\n', 1.6)", "imprime con 2 decimales"),
+                ],
+            },
+            Example {
+                title: "Gráficas 2D y 3D",
+                lines: &[
+                    ("t = linspace(0,2*pi,200);", "200 instantes entre 0 y 2π"),
+                    ("figure; plot(t, sin(t), 'r--', t, cos(t), 'b'); grid on", "dos curvas en la misma figura"),
+                    ("xlabel('t (s)'); ylabel('y'); title('Seno y coseno'); legend('sin','cos')", "rótulos"),
+                    ("figure; subplot(2,1,1); plot(t, sin(t)); subplot(2,1,2); stem(0:10, (0:10).^2)", "dos gráficas en una ventana"),
+                    ("[X,Y] = meshgrid(-2:0.2:2);", "rejilla para una superficie"),
+                    ("figure; surf(X, Y, X.^2 - Y.^2)", "superficie z = x² − y²"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Matemáticas I",
+        about: "Álgebra lineal: sistemas, determinantes, rango, autovalores y programación lineal.",
+        examples: &[
+            Example {
+                title: "Sistema de ecuaciones",
+                lines: &[
+                    ("A = [1 2; 3 4]; b = [5; 11];", "x + 2y = 5 ; 3x + 4y = 11"),
+                    ("det(A)", "determinante: 1·4 − 2·3"),
+                    ("rank(A), rank([A b])", "Rouché-Frobenius: rangos iguales, compatible"),
+                    ("x = A\\b", "solución del sistema"),
+                    ("rref([A b])", "Gauss-Jordan: la última columna es la solución"),
+                    ("inv(A)", "inversa (existe porque det ≠ 0)"),
+                ],
+            },
+            Example {
+                title: "Autovalores y vectores",
+                lines: &[
+                    ("[V,D] = eig([2 1; 1 2])", "autovectores (columnas de V) y autovalores (diagonal de D)"),
+                    ("null([1 1; 1 1])", "núcleo de una matriz singular"),
+                    ("u = [1 0 0]; v = [0 1 0];", "dos vectores"),
+                    ("dot(u,v), cross(u,v), norm([3 4])", "producto escalar, vectorial y módulo"),
+                ],
+            },
+            Example {
+                title: "Programación lineal",
+                lines: &[
+                    ("f = [-3; -5];", "maximizar 3x + 5y es minimizar −3x − 5y"),
+                    ("A = [1 0; 0 2; 3 2]; b = [4; 12; 18];", "restricciones A·x ≤ b"),
+                    ("[x, fval] = linprog(f, A, b, [], [], [0; 0])", "óptimo con x, y ≥ 0"),
+                ],
+            },
+            Example {
+                title: "Matrices simbólicas",
+                lines: &[
+                    ("syms a b", "variables simbólicas"),
+                    ("M = [a 1; 2 b]", "matriz con letras"),
+                    ("det(M)", "determinante en función de a y b"),
+                    ("inv(M)", "inversa simbólica"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Matemáticas II",
+        about: "Cálculo: límites, derivadas, integrales, Taylor y ecuaciones diferenciales.",
+        examples: &[
+            Example {
+                title: "Límites, derivadas e integrales",
+                lines: &[
+                    ("syms x", "declara x como símbolo"),
+                    ("limit(sin(x)/x, x, 0)", "límite cuando x → 0"),
+                    ("diff(x^3, x)", "derivada"),
+                    ("diff(x^3, x, 2)", "derivada segunda"),
+                    ("int(x^2, x)", "primitiva"),
+                    ("int(x^2, x, 0, 1)", "integral definida entre 0 y 1"),
+                    ("taylor(exp(x), x, 'Order', 4)", "Taylor hasta grado 3"),
+                    ("solve(x^2 - 4 == 0, x)", "raíces (ojo: doble ==)"),
+                    ("factor(x^2 - 1), expand((x+1)^2)", "factorizar y desarrollar"),
+                ],
+            },
+            Example {
+                title: "Ecuaciones diferenciales",
+                lines: &[
+                    ("syms t y(t)", "y es una función desconocida de t"),
+                    ("dsolve(diff(y,t) == -2*y)", "solución general de y' = −2y"),
+                    ("dsolve(diff(y,t) == -2*y, y(0) == 1)", "con y(0) = 1"),
+                    ("Dy = diff(y,t);", "para dar la condición sobre la derivada"),
+                    ("ys = dsolve(diff(y,t,2) + 3*diff(y,t) + 2*y == 1, y(0) == 0, Dy(0) == 0)", "segundo orden con entrada constante"),
+                    ("[tt, yy] = ode45(@(t,y) -2*y, [0 3], 1);", "la misma y' = −2y, numérica"),
+                    ("figure; plot(tt, yy, 'o', tt, exp(-2*tt)); legend('ode45','exacta'); grid on", "numérica frente a exacta"),
+                ],
+            },
+            Example {
+                title: "Varias variables y cálculo numérico",
+                lines: &[
+                    ("syms x y", "dos variables"),
+                    ("f = x^2*y + y^3;", "función de x e y"),
+                    ("gradient(f, [x y])", "gradiente"),
+                    ("hessian(f, [x y])", "hessiana, para clasificar extremos"),
+                    ("jacobian([x*y; x + y], [x y])", "jacobiana de una función vectorial"),
+                    ("fzero(@(x) cos(x) - x, 1)", "raíz numérica empezando en 1"),
+                    ("integral(@(x) exp(-x.^2), 0, 1)", "integral numérica"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Matemáticas III",
+        about: "Transformadas de Laplace, Z y Fourier, fracciones simples y números complejos.",
+        examples: &[
+            Example {
+                title: "Transformada de Laplace",
+                lines: &[
+                    ("syms t s", "tiempo y variable de Laplace"),
+                    ("laplace(exp(-2*t))", "L{e^(−2t)}"),
+                    ("laplace(t*sin(3*t))", "L{t·sen 3t}"),
+                    ("laplace(heaviside(t-1))", "escalón retrasado 1 s"),
+                    ("F = 1/(s*(s+1));", "una F(s)"),
+                    ("ilaplace(F)", "vuelta al tiempo"),
+                    ("partfrac(1/(s^2 + 3*s + 2))", "fracciones simples"),
+                    ("[r,p,k] = residue(1, [1 3 2])", "lo mismo con números: residuos y polos"),
+                ],
+            },
+            Example {
+                title: "Transformada Z y Fourier",
+                lines: &[
+                    ("syms n z t w", "símbolos"),
+                    ("ztrans(0.5^n)", "Z{0,5ⁿ}"),
+                    ("iztrans(z/(z - 0.5))", "inversa"),
+                    ("fourier(exp(-t^2))", "gaussiana"),
+                    ("fourier(heaviside(t)*exp(-2*t))", "exponencial causal"),
+                ],
+            },
+            Example {
+                title: "Complejos y polinomios",
+                lines: &[
+                    ("z1 = 3 + 4i;", "un complejo"),
+                    ("abs(z1), angle(z1)", "módulo y argumento (radianes)"),
+                    ("real(z1), imag(z1), conj(z1)", "partes y conjugado"),
+                    ("roots([1 3 2])", "raíces de s² + 3s + 2"),
+                    ("poly([-2 -1])", "polinomio con esas raíces"),
+                    ("polyval([1 3 2], 1)", "valor del polinomio en 1"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Estadística",
+        about: "Descriptiva, distribuciones (pdf, cdf, inv), contrastes y regresión.",
+        examples: &[
+            Example {
+                title: "Estadística descriptiva",
+                lines: &[
+                    ("x = [2 4 4 5 7 8];", "una muestra"),
+                    ("mean(x), median(x), mode(x)", "centralización"),
+                    ("std(x), var(x), range(x), iqr(x)", "dispersión (std divide entre n−1)"),
+                    ("prctile(x, [25 50 75])", "cuartiles"),
+                    ("datos = randn(200,1)*2 + 10;", "200 datos normales de media 10 y desviación 2"),
+                    ("figure; histogram(datos, 12)", "histograma"),
+                    ("figure; boxplot(datos)", "diagrama de caja"),
+                ],
+            },
+            Example {
+                title: "Distribuciones",
+                lines: &[
+                    ("binopdf(3, 10, 0.2)", "P(X = 3) con X ~ B(10; 0,2)"),
+                    ("binocdf(3, 10, 0.2)", "P(X ≤ 3)"),
+                    ("poisscdf(2, 4)", "P(X ≤ 2) con X ~ Poisson(4)"),
+                    ("normcdf(1.96)", "P(Z ≤ 1,96) en la normal estándar"),
+                    ("norminv(0.975)", "el z que deja 0,975 a la izquierda"),
+                    ("1 - normcdf(12, 10, 2)", "P(X > 12) con X ~ N(10; 2)"),
+                    ("tinv(0.975, 9)", "t de Student para un IC del 95 % con n = 10"),
+                    ("chi2inv(0.95, 3), finv(0.95, 3, 10)", "cuantiles de χ² y F"),
+                ],
+            },
+            Example {
+                title: "Contrastes de hipótesis",
+                lines: &[
+                    ("x = [2 4 4 5 7 8]; y = [3 5 6 7 9 9];", "dos muestras"),
+                    ("[h, p, ci] = ttest(x, 4)", "¿la media de x es 4? h = 0: no se rechaza"),
+                    ("[h, p] = ttest2(x, y)", "¿medias iguales?"),
+                    ("[h, p] = vartest2(x, y)", "¿varianzas iguales?"),
+                    ("p = anova1([1 2 3; 2 3 5; 1 3 4; 2 2 6])", "ANOVA de un factor: un grupo por columna"),
+                ],
+            },
+            Example {
+                title: "Regresión lineal",
+                lines: &[
+                    ("xx = 1:5; yy = [2.1 3.9 6.2 7.8 10.1];", "datos"),
+                    ("p = polyfit(xx, yy, 1)", "recta y = p(1)·x + p(2)"),
+                    ("R = corrcoef(xx, yy); r = R(1,2)", "coeficiente de correlación"),
+                    ("fitlm(xx, yy)", "informe completo: coeficientes, errores, R²"),
+                    ("figure; scatter(xx, yy); hold on; plot(xx, polyval(p, xx)); hold off; grid on", "nube de puntos y recta"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Circuitos y Electrotecnia",
+        about: "Nudos y mallas como sistemas lineales, fasores con complejos, transitorios y filtros.",
+        examples: &[
+            Example {
+                title: "Método de nudos",
+                lines: &[
+                    ("G = [1.5 -0.5; -0.5 1];", "matriz de conductancias (S)"),
+                    ("I = [2; 0];", "fuentes de corriente en cada nudo (A)"),
+                    ("V = G\\I", "tensiones de nudo (V)"),
+                ],
+            },
+            Example {
+                title: "Fasores y potencia",
+                lines: &[
+                    ("Z = 10 + 1i*2*pi*50*0.1", "R = 10 Ω en serie con L = 0,1 H a 50 Hz"),
+                    ("abs(Z)", "módulo de la impedancia (Ω)"),
+                    ("rad2deg(angle(Z))", "ángulo en grados (inductivo, positivo)"),
+                    ("Iz = 230/Z;", "corriente con 230 V eficaces"),
+                    ("S = 230*conj(Iz)", "potencia compleja S = V·I*"),
+                    ("P = real(S), Q = imag(S)", "P en W, Q en var"),
+                    ("fp = cos(angle(Z))", "factor de potencia"),
+                    ("figure; compass([230/50, Iz*5])", "diagrama fasorial (tensión y corriente a escala)"),
+                    ("VL = sqrt(3)*230", "trifásica: tensión de línea"),
+                ],
+            },
+            Example {
+                title: "Transitorio RC y filtro",
+                lines: &[
+                    ("R = 1e3; C = 1e-6; E = 5;", "1 kΩ, 1 µF, 5 V"),
+                    ("tau = R*C", "constante de tiempo"),
+                    ("[t, v] = ode45(@(t,v) (E - v)/(R*C), [0 5*tau], 0);", "carga del condensador"),
+                    ("figure; plot(t*1000, v); grid on; xlabel('t (ms)'); ylabel('v_C (V)')", "curva de carga"),
+                    ("w = logspace(1, 5, 200);", "frecuencias de 10 a 100 000 rad/s"),
+                    ("figure; freqs(1, [R*C 1], w)", "respuesta del filtro paso bajo RC"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Regulación automática",
+        about: "Crear el sistema y analizarlo: respuesta temporal, lugar de las raíces y Bode.",
+        examples: &[
+            Example {
+                title: "Sistema y lazo cerrado",
+                lines: &[
+                    ("G = tf(10, [1 3 2])", "función de transferencia"),
+                    ("T = feedback(G, 1)", "lazo cerrado con realimentación unitaria"),
+                    ("pole(T)", "polos del lazo cerrado"),
+                    ("damp(T)", "amortiguamiento ζ y frecuencia natural ωn"),
+                    ("dcgain(T)", "valor final ante escalón: error = 1 − 0,8333"),
+                    ("stepinfo(T)", "Mp, tr, tp, ts"),
+                    ("figure; step(T)", "respuesta al escalón"),
+                ],
+            },
+            Example {
+                title: "Otras formas y respuestas",
+                lines: &[
+                    ("s = tf('s');", "para escribir G(s) tal cual"),
+                    ("G = 10/(s^2 + 3*s + 2);", "la misma planta"),
+                    ("zpk(G)", "forma ceros-polos-ganancia"),
+                    ("[A,B,C,D] = tf2ss(10, [1 3 2])", "a espacio de estados"),
+                    ("figure; impulse(G)", "respuesta al impulso"),
+                    ("t = 0:0.01:5;", "tiempo para la rampa"),
+                    ("figure; lsim(feedback(G,1), t, t)", "respuesta a una rampa"),
+                    ("[n, d] = pade(0.5, 2)", "aproximación de un retardo de 0,5 s"),
+                ],
+            },
+            Example {
+                title: "Lugar de las raíces y Bode",
+                lines: &[
+                    ("L = tf(1, [1 3 2 0]);", "lazo abierto con un integrador"),
+                    ("figure; rlocus(L); sgrid(0.7, [])", "LDR con la recta de ζ = 0,7"),
+                    ("[K, p] = rlocfind(L, -0.38+0.39i)", "ganancia para tener polos cerca de ese punto"),
+                    ("routh([1 3 2 6])", "tabla de Routh con K = 6: límite de estabilidad"),
+                    ("figure; bode(L)", "diagrama de Bode"),
+                    ("[Gm, Pm, Wcg, Wcp] = margin(L)", "márgenes de ganancia y fase"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Ingeniería de control",
+        about: "Márgenes, Nyquist, diseño de PID y realimentación del estado.",
+        examples: &[
+            Example {
+                title: "Estabilidad en frecuencia",
+                lines: &[
+                    ("L = tf(4, [1 3 3 1])", "lazo abierto 4/(s+1)³"),
+                    ("figure; margin(L)", "Bode con los márgenes marcados"),
+                    ("figure; nyquist(L)", "diagrama de Nyquist"),
+                    ("figure; nichols(L)", "diagrama de Nichols"),
+                    ("bandwidth(feedback(L, 1))", "ancho de banda del lazo cerrado"),
+                    ("evalfr(L, 1i*2)", "L(jω) en ω = 2 rad/s"),
+                ],
+            },
+            Example {
+                title: "Diseño de un PID",
+                lines: &[
+                    ("G = tf(10, [1 3 2]);", "planta"),
+                    ("C = pid(2, 1, 0.1)", "PID a mano: Kp, Ki, Kd"),
+                    ("Cpi = pidtune(G, 'PI')", "ajuste automático de un PI"),
+                    ("T0 = feedback(G, 1); T1 = feedback(Cpi*G, 1);", "sin y con controlador"),
+                    ("fprintf('error sin control %.3f, con PI %.3f\\n', 1 - dcgain(T0), 1 - dcgain(T1))", "el PI anula el error"),
+                    ("figure; step(T0, T1, 6); legend('sin control', 'con PI'); grid on", "comparación"),
+                ],
+            },
+            Example {
+                title: "Espacio de estados",
+                lines: &[
+                    ("A = [0 1; -2 -3]; B = [0; 1]; C = [1 0];", "modelo"),
+                    ("rank(ctrb(A, B)), rank(obsv(A, C))", "controlable y observable si el rango es 2"),
+                    ("K = place(A, B, [-2+2i -2-2i])", "realimentación para esos polos"),
+                    ("eig(A - B*K)", "comprobación"),
+                    ("Klqr = lqr(A, B, eye(2), 1)", "control óptimo"),
+                    ("Lobs = place(A', C', [-8 -9])'", "observador con polos más rápidos"),
+                    ("figure; initial(ss(A - B*K, B, C, 0), [1; 0])", "respuesta desde x(0) = [1; 0]"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Control por computador",
+        about: "Sistemas discretos: discretizar, analizar en z y programar el controlador.",
+        examples: &[
+            Example {
+                title: "Discretizar una planta",
+                lines: &[
+                    ("G = tf(1, [1 1]);", "planta continua 1/(s+1)"),
+                    ("Gz = c2d(G, 0.1, 'zoh')", "con T = 0,1 s y retenedor de orden cero"),
+                    ("Tz = feedback(Gz, 1);", "lazo cerrado discreto"),
+                    ("abs(pole(Tz))", "estable si todos los polos tienen |z| < 1"),
+                    ("dcgain(Tz)", "valor final (evalúa en z = 1)"),
+                    ("figure; step(Tz)", "respuesta en escalera"),
+                    ("figure; pzmap(Tz); zgrid", "polos en el plano z con su rejilla"),
+                ],
+            },
+            Example {
+                title: "Controlador digital",
+                lines: &[
+                    ("G = tf(10, [1 3 2]); Ts = 0.05;", "planta y periodo de muestreo"),
+                    ("C = pidtune(G, 'PI');", "PI continuo"),
+                    ("Cz = c2d(C, Ts, 'tustin')", "PI digital por Tustin"),
+                    ("Gz = c2d(G, Ts, 'zoh');", "planta discretizada"),
+                    ("Tcz = feedback(Cz*Gz, 1);", "lazo digital"),
+                    ("figure; step(feedback(C*G, 1), Tcz, 6); legend('continuo', 'digital'); grid on", "continuo frente a digital"),
+                    ("jury([1 -1.2 0.5])", "tabla de Jury de z² − 1,2z + 0,5"),
+                ],
+            },
+            Example {
+                title: "Ecuación en diferencias",
+                lines: &[
+                    ("y = filter(0.5, [1 -0.6], [1 1 1 1])", "y(k) = 0,5·u(k) + 0,6·y(k−1)"),
+                    ("z = tf('z', 0.1);", "para escribir G(z) tal cual"),
+                    ("Gz = 0.5/(z - 0.6)", "la misma ecuación como G(z)"),
+                    ("figure; rlocus(Gz); zgrid", "lugar de las raíces en z"),
+                    ("Ad = [1 0.1; 0 1]; Bd = [0.005; 0.1];", "doble integrador discreto"),
+                    ("K = place(Ad, Bd, [0.5 0.6])", "realimentación del estado discreta"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Modelado y simulación",
+        about: "Modelos de bloques desde la ventana de comandos y EDO sin bloques.",
+        examples: &[
+            Example {
+                title: "Simular un modelo de bloques",
+                lines: &[
+                    ("open_system('lazo_pid')", "abre el modelo de ejemplo en la pestaña MODELO"),
+                    ("out = sim('lazo_pid', 'StopTime', '10');", "lo simula 10 s"),
+                    ("figure; plot(out.tout, out.simout); grid on; xlabel('t (s)')", "señales del primer osciloscopio"),
+                    ("set_param('lazo_pid/PID1', 'P', '4')", "cambia la ganancia proporcional del bloque PID1"),
+                    ("out2 = sim('lazo_pid', 'StopTime', '10');", "simula otra vez"),
+                    ("hold on; plot(out2.tout, out2.simout, '--'); hold off", "comparación en la misma figura"),
+                ],
+            },
+            Example {
+                title: "Masa, muelle y amortiguador",
+                lines: &[
+                    ("m = 1; b = 0.5; k = 4;", "m·x'' + b·x' + k·x = F"),
+                    ("A = [0 1; -k/m -b/m]; B = [0; 1/m];", "estados: posición y velocidad"),
+                    ("sys = ss(A, B, [1 0], 0);", "salida: la posición"),
+                    ("figure; step(sys)", "respuesta a una fuerza de 1 N"),
+                    ("[t, x] = ode45(@(t,x) [x(2); (1 - b*x(2) - k*x(1))/m], [0 15], [0; 0]);", "la misma EDO con ode45"),
+                    ("figure; plot(t, x(:,1), t, x(:,2)); legend('posición', 'velocidad'); grid on", "los dos estados"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Sistemas robotizados",
+        about: "Transformaciones, Denavit-Hartenberg, cinemática directa e inversa y trayectorias.",
+        examples: &[
+            Example {
+                title: "Matrices de transformación",
+                lines: &[
+                    ("rotz(90, 'deg')", "gira 90° alrededor de z"),
+                    ("transl(1, 2, 3)", "se desplaza (1, 2, 3) sin girar"),
+                    ("T = transl(1, 0, 0)*trotz(pi/2)", "primero traslada, luego gira"),
+                    ("inv(T)", "transformación inversa"),
+                    ("tr2rpy(T, 'deg')", "ángulos roll-pitch-yaw"),
+                    ("figure; trplot(T, 'frame', 'B')", "dibuja el sistema de referencia"),
+                ],
+            },
+            Example {
+                title: "Robot plano 2R",
+                lines: &[
+                    ("L(1) = Link([0 0 1 0]);", "[θ d a α]: rotación, eslabón de 1 m"),
+                    ("L(2) = Link([0 0 1 0]);", "segunda articulación"),
+                    ("r = SerialLink(L, 'name', '2R')", "une las dos articulaciones"),
+                    ("T = r.fkine([0 pi/2])", "directa: q1 = 0°, q2 = 90°"),
+                    ("q = r.ikine(T, 'q0', [0 1], 'mask', [1 1 0 0 0 0])", "inversa: solo x e y"),
+                    ("J = r.jacob0([0 pi/2])", "jacobiana"),
+                    ("r.maniplty([0 pi/2])", "manipulabilidad (0 en una singularidad)"),
+                    ("qt = jtraj([0 0], [pi/2 pi/4], 50);", "50 posiciones suaves entre dos poses"),
+                    ("figure; r.plot(qt)", "el robot y el camino de su extremo"),
+                ],
+            },
+            Example {
+                title: "Robot de 6 ejes y trayectorias",
+                lines: &[
+                    ("mdl_puma560", "carga el PUMA 560: p560, qz, qr, qn"),
+                    ("p560", "su tabla Denavit-Hartenberg"),
+                    ("T = p560.fkine(qn)", "pose del extremo en la configuración nominal"),
+                    ("q = p560.ikine(T);", "una solución de la inversa"),
+                    ("norm(p560.fkine(q) - T)", "comprobación: prácticamente 0"),
+                    ("figure; p560.plot(qn)", "dibujo del robot"),
+                    ("[s, sd] = lspb(0, 1, 50);", "perfil trapezoidal de velocidad"),
+                    ("figure; plot(s); hold on; plot(sd*20); hold off; legend('posición', 'velocidad x20'); grid on", "posición y velocidad"),
+                ],
+            },
+        ],
+    },
+];
+
+impl Example {
+    /// The example as a script: each command with its comment.
+    pub(crate) fn script(&self) -> String {
+        let mut out = format!("% {}\n", self.title);
+        for (cmd, note) in self.lines {
+            out.push_str(&format!("{cmd:<44} % {note}\n"));
+        }
+        out
+    }
+}
+
+/// The section: subjects, the examples of the chosen one, and the chosen example as a session.
+pub(crate) fn ui(ui: &mut egui::Ui, subject: &mut usize, example: &mut usize) -> Option<Action> {
+    let pal = theme::palette(false);
+    let mut action = None;
+    ui.horizontal(|ui| {
+        ui.heading("Ayuda y ejemplos");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icons::wide(ui, Icon::Close, "Cerrar", false).clicked() {
+                action = Some(Action::Close);
+            }
+        });
+    });
+    ui.label(
+        RichText::new("Elige una asignatura y un ejemplo. «Ejecutar» escribe cada comando en la ventana de comandos, como lo harías tú.")
+            .small()
+            .color(pal.text_dim),
+    );
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        for (k, s) in SUBJECTS.iter().enumerate() {
+            let on = *subject == k;
+            let text = RichText::new(s.name).size(12.5).color(if on { Color32::WHITE } else { pal.text });
+            if ui.add(egui::Button::new(text).fill(if on { pal.accent } else { pal.chrome })).clicked() {
+                *subject = k;
+                *example = 0;
+            }
+        }
+    });
+    let s = &SUBJECTS[(*subject).min(SUBJECTS.len() - 1)];
+    ui.add_space(4.0);
+    ui.label(RichText::new(s.about).color(pal.text));
+    ui.horizontal_wrapped(|ui| {
+        for (k, e) in s.examples.iter().enumerate() {
+            if ui.selectable_label(*example == k, e.title).clicked() {
+                *example = k;
+            }
+        }
+    });
+    let e = &s.examples[(*example).min(s.examples.len() - 1)];
+    ui.add_space(4.0);
+    egui::Frame::new().fill(Color32::WHITE).stroke(egui::Stroke::new(1.0, pal.header)).corner_radius(4.0).inner_margin(egui::Margin::same(8)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            egui::ScrollArea::both()
+                .id_salt("example")
+                .max_height((ui.ctx().content_rect().height() * 0.42).max(140.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let font = egui::TextStyle::Monospace.resolve(ui.style());
+                    for (cmd, note) in e.lines {
+                        let mut job = crate::editor::job(&format!(">> {cmd}"), &font);
+                        job.append(
+                            &format!("    % {note}"),
+                            0.0,
+                            egui::TextFormat { font_id: font.clone(), color: pal.comment, ..Default::default() },
+                        );
+                        ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend).selectable(true));
+                    }
+                });
+        },
+    );
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        if icons::wide(ui, Icon::Run, "Ejecutar en la ventana de comandos", false).clicked() {
+            action = Some(Action::Run);
+        }
+        if icons::wide(ui, Icon::Editor, "Abrir como script en el editor", false).clicked() {
+            action = Some(Action::Edit);
+        }
+    });
+    ui.label(RichText::new("También desde la ventana de comandos: escribe  ejemplos  o  demo.").small().color(pal.text_dim));
+    action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use octavecraft_engine::mlang::Interp;
+
+    #[test]
+    fn every_example_runs_from_a_clean_workspace() {
+        for s in SUBJECTS {
+            for e in s.examples {
+                let mut it = Interp::new();
+                for (cmd, _) in e.lines {
+                    if let Err(err) = it.run(cmd) {
+                        panic!("{} / {}: `{cmd}` fails: {err}", s.name, e.title);
+                    }
+                    it.take_output();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_example_as_a_script_runs_too() {
+        let mut it = Interp::new();
+        it.run(&SUBJECTS[0].examples[0].script()).unwrap();
+        assert!(it.vars.contains_key("idx"));
+    }
+}

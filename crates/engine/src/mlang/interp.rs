@@ -142,6 +142,8 @@ pub struct Interp {
     pub models: std::collections::HashMap<String, crate::diagram::Diagram>,
     /// The model `open_system` asked to show; the app takes it.
     pub open_request: Option<String>,
+    /// `demo` or `ejemplos` was typed: the app shows its examples.
+    pub show_examples: bool,
     /// What the user answered to each `input` of the script being run, in order.
     pub input_answers: std::collections::VecDeque<String>,
     steps: u64,
@@ -205,6 +207,7 @@ impl Interp {
             data_dir: None,
             models: std::collections::HashMap::new(),
             open_request: None,
+            show_examples: false,
             input_answers: std::collections::VecDeque::new(),
             steps: 0,
             depth: 0,

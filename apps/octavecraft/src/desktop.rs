@@ -288,6 +288,9 @@ impl App {
             }
         });
         group(ui, "RECURSOS", |ui| {
+            if big(ui, Icon::Library, "Ejemplos").clicked() {
+                self.dialog = Some(Dialog::Examples { subject: 0, example: 0 });
+            }
             if big(ui, Icon::Help, "Ayuda").clicked() {
                 self.dialog = Some(Dialog::Help);
             }
@@ -374,6 +377,9 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("?").clicked() {
                     self.dialog = Some(Dialog::Help);
+                }
+                if ui.small_button("Ejemplos").clicked() {
+                    self.dialog = Some(Dialog::Examples { subject: 0, example: 0 });
                 }
             });
         });

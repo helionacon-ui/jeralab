@@ -11,6 +11,7 @@
 pub mod canvas;
 mod desktop;
 mod editor;
+mod examples;
 pub mod files;
 mod icons;
 mod model;
@@ -105,6 +106,11 @@ pub(crate) enum Dialog {
     },
     ConfirmNewModel,
     Help,
+    /// Help by example: the chosen subject and example.
+    Examples {
+        subject: usize,
+        example: usize,
+    },
     /// A script asked for a value with `input`: the code waits for it to run again.
     Input {
         prompt: String,
@@ -301,6 +307,9 @@ impl App {
             self.dialog = Some(Dialog::Input { prompt, answer: String::new(), pending, fresh: true });
             return false;
         }
+        if std::mem::take(&mut self.interp.show_examples) {
+            self.dialog = Some(Dialog::Examples { subject: 0, example: 0 });
+        }
         if let Some(name) = self.interp.open_request.take() {
             self.open_model_by_name(&name);
         }
@@ -321,6 +330,20 @@ impl App {
         };
         self.notice_figures();
         ok
+    }
+
+    /// Runs an example as if each of its commands were typed at the prompt.
+    fn run_example(&mut self, subject: usize, example: usize) {
+        let Some(e) = examples::SUBJECTS.get(subject).and_then(|s| s.examples.get(example)) else { return };
+        self.page = Page::Commands;
+        self.log(EntryKind::Output, format!("% {}", e.title));
+        for (cmd, _) in e.lines {
+            self.log(EntryKind::Input, format!(">> {cmd}"));
+            if !self.run_code(cmd, false) {
+                break;
+            }
+        }
+        self.focus_prompt = true;
     }
 
     /// Shows a model `open_system` asked for: a saved one, or an example.
@@ -531,6 +554,9 @@ impl App {
         // The answer to an `input`: Some(Some(text)) accepted, Some(None) cancelled.
         let mut input_done: Option<Option<String>> = None;
         let mut input_text: Option<String> = None;
+        // An example to run (true) or to put in the editor (false).
+        let mut example_action: Option<(usize, usize, bool)> = None;
+        let mut swap = false;
         let modal = egui::Modal::new(Id::unique("dialog")).show(ctx, |ui| {
             ui.set_max_width(440.0);
             match &dialog {
@@ -611,17 +637,45 @@ impl App {
                     });
                     input_text = Some(a);
                 }
+                Dialog::Examples { subject, example } => {
+                    let w = 760.0_f32.min(ui.ctx().content_rect().width() - 36.0);
+                    ui.set_min_width(w);
+                    ui.set_max_width(w);
+                    let (mut sj, mut ex) = (*subject, *example);
+                    match examples::ui(ui, &mut sj, &mut ex) {
+                        Some(examples::Action::Close) => keep = false,
+                        Some(examples::Action::Run) => {
+                            example_action = Some((sj, ex, true));
+                            keep = false;
+                        }
+                        Some(examples::Action::Edit) => {
+                            example_action = Some((sj, ex, false));
+                            keep = false;
+                        }
+                        None => next = Some(Dialog::Examples { subject: sj, example: ex }),
+                    }
+                }
                 Dialog::Help => {
                     ui.heading("Ayuda");
                     egui::ScrollArea::vertical().max_height(440.0).show(ui, |ui| {
                         ui.label(HELP);
                     });
-                    if ui.button("Cerrar").clicked() {
-                        keep = false;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Ver ejemplos por asignatura").clicked() {
+                            next = Some(Dialog::Examples { subject: 0, example: 0 });
+                            swap = true;
+                        }
+                        if ui.button("Cerrar").clicked() {
+                            keep = false;
+                        }
+                    });
                 }
             }
         });
+        if swap {
+            self.dialog = next;
+            return;
+        }
         if modal.should_close() {
             keep = false;
         }
@@ -635,6 +689,17 @@ impl App {
                 Some(None) => self.log(EntryKind::Error, "error: input cancelled"),
                 None if keep => self.dialog = Some(Dialog::Input { prompt, answer: input_text.unwrap_or_default(), pending, fresh: false }),
                 None => self.log(EntryKind::Error, "error: input cancelled"),
+            }
+            return;
+        }
+        if let Some((sj, ex, run)) = example_action {
+            if run {
+                self.run_example(sj, ex);
+            } else if let Some(e) = examples::SUBJECTS.get(sj).and_then(|s| s.examples.get(ex)) {
+                self.script = e.script();
+                self.script_name = files::clean_name(&e.title.to_lowercase().replace(' ', "_"));
+                self.page = Page::Editor;
+                self.top_tab = TopTab::Editor;
             }
             return;
         }
@@ -665,7 +730,10 @@ impl App {
     }
 }
 
-const HELP: &str = "VENTANA DE COMANDOS
+const HELP: &str = "EJEMPLOS
+Escribe  ejemplos  (o  demo) en la ventana de comandos, o pulsa «Ejemplos»: hay sesiones de comandos de cada asignatura para ejecutar o abrir como script.
+
+VENTANA DE COMANDOS
 Escribe tras >> y pulsa Intro. Sin punto y coma al final se muestra el resultado. Las flechas arriba y abajo recorren el historial. El nombre de un script guardado lo ejecuta.
 
 EDITOR
