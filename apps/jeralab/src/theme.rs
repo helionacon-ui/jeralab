@@ -3,17 +3,127 @@
 //! drawn in black on white. The accent is the control-engineering blue (#1f4fd1).
 
 use egui::Color32;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The chosen theme: dark when true. Read by `palette`, so the whole app follows it.
-static DARK: AtomicBool = AtomicBool::new(false);
+/// The index of the chosen theme in THEMES. Read by `palette`, so the whole app follows it.
+static THEME: AtomicUsize = AtomicUsize::new(0);
 
+pub fn current() -> usize {
+    THEME.load(Ordering::Relaxed).min(THEMES.len() - 1)
+}
+pub fn set_theme(i: usize) {
+    THEME.store(i.min(THEMES.len() - 1), Ordering::Relaxed);
+}
+pub fn set_theme_key(key: &str) {
+    if let Some(i) = THEMES.iter().position(|t| t.key == key) {
+        set_theme(i);
+    }
+}
+pub fn current_key() -> &'static str {
+    THEMES[current()].key
+}
 pub fn dark_mode() -> bool {
-    DARK.load(Ordering::Relaxed)
+    THEMES[current()].dark
 }
+/// For the old light/dark toggle and migration: pick a default theme.
 pub fn set_dark(dark: bool) {
-    DARK.store(dark, Ordering::Relaxed);
+    set_theme_key(if dark { "02_noche" } else { "01_estudio" });
 }
+
+fn rgb(h: u32) -> Color32 {
+    Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
+}
+
+/// For the theme picker: how many themes, each one's name, and its (panel, accent, text) colours.
+pub fn theme_count() -> usize {
+    THEMES.len()
+}
+pub fn theme_name(i: usize) -> &'static str {
+    THEMES[i.min(THEMES.len() - 1)].name
+}
+pub fn theme_preview(i: usize) -> (Color32, Color32, Color32) {
+    let t = &THEMES[i.min(THEMES.len() - 1)];
+    (rgb(t.panel), rgb(t.accent), rgb(t.text))
+}
+
+/// One theme in short form; `build` fills a full Palette from it.
+pub struct ThemeSpec {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub dark: bool,
+    accent: u32,
+    panel: u32,
+    chrome: u32,
+    field: u32,
+    text: u32,
+    dim: u32,
+    border: u32,
+    kw: u32,
+    string: u32,
+    comment: u32,
+    line: u32,
+}
+
+const LIGHT_SERIES: [u32; 7] = [0x1f5fc8, 0xe06c1a, 0xd1a313, 0x7d3c9e, 0x529e2c, 0x2fa7d6, 0xa8243a];
+const DARK_SERIES: [u32; 7] = [0x5b8bf0, 0xff9f45, 0xf0cf4a, 0xb077d6, 0x6fc24a, 0x4fc3e8, 0xff7084];
+
+fn build(t: &ThemeSpec) -> Palette {
+    let series_src = if t.dark { DARK_SERIES } else { LIGHT_SERIES };
+    let mut series = series_src.map(rgb);
+    series[1] = rgb(t.line); // the theme's own second line colour
+    Palette {
+        accent: rgb(t.accent),
+        chrome: rgb(t.chrome),
+        header: rgb(t.chrome),
+        panel: rgb(t.panel),
+        canvas: rgb(t.field),
+        dots: rgb(t.border),
+        block: rgb(t.panel),
+        block_border: rgb(t.text),
+        link: rgb(t.text),
+        error: if t.dark { rgb(0xff6b6b) } else { rgb(0xc62828) },
+        text: rgb(t.text),
+        text_dim: rgb(t.dim),
+        plot_bg: rgb(t.field),
+        grid: rgb(t.border),
+        axis: rgb(t.dim),
+        series,
+        keyword: rgb(t.kw),
+        comment: rgb(t.comment),
+        string: rgb(t.string),
+        number: rgb(t.text),
+        prompt: rgb(t.dim),
+        run: if t.dark { rgb(0x35c15f) } else { rgb(0x1e8e3e) },
+        icon_line: rgb(t.dim),
+        icon_dark: rgb(t.dim),
+        icon_yellow: rgb(0xf2b53a),
+        icon_yellow_light: if t.dark { rgb(0xc9a860) } else { rgb(0xfbdc8c) },
+        icon_blue_light: if t.dark { rgb(0x3f5582) } else { rgb(0xbfd2fa) },
+        icon_green_light: if t.dark { rgb(0x4e8c5e) } else { rgb(0x9be0a8) },
+    }
+}
+
+#[rustfmt::skip]
+pub const THEMES: &[ThemeSpec] = &[
+    ThemeSpec{key:"01_estudio",name:"Estudio (claro)",dark:false,accent:0x1f4fd1,panel:0xffffff,chrome:0xeef1f6,field:0xffffff,text:0x141a24,dim:0x6b7686,border:0xe4e8f0,kw:0x1f3fd8,string:0x9b2cb8,comment:0x2a822e,line:0xe0761a},
+    ThemeSpec{key:"02_noche",name:"Noche (oscuro)",dark:true,accent:0x4f8bf0,panel:0x161b22,chrome:0x11161d,field:0x0e1217,text:0xe6edf3,dim:0x8b949e,border:0x262d36,kw:0x79a6ff,string:0xd58ae6,comment:0x6fbf72,line:0xf0883e},
+    ThemeSpec{key:"03_pizarra",name:"Pizarra (minimal)",dark:false,accent:0x2563eb,panel:0xffffff,chrome:0xf4f4f7,field:0xffffff,text:0x1d1d22,dim:0x8a8a92,border:0xececf0,kw:0x2563eb,string:0xa21caf,comment:0x15803d,line:0xe67e22},
+    ThemeSpec{key:"04_material",name:"Material",dark:false,accent:0x1b5fd1,panel:0xffffff,chrome:0xeceff6,field:0xf7f9fc,text:0x1a1c20,dim:0x5f6672,border:0xe3e7f0,kw:0x1b5fd1,string:0x8e24aa,comment:0x2e7d32,line:0xf57c00},
+    ThemeSpec{key:"05_cristal",name:"Cristal (azul)",dark:true,accent:0x7aa2ff,panel:0x27467f,chrome:0x1f3a6e,field:0x1a2b54,text:0xeef2fb,dim:0xaebbd8,border:0x3a5699,kw:0x9db8ff,string:0xe0a6f0,comment:0x8fe0a0,line:0xffb66b},
+    ThemeSpec{key:"06_carbon",name:"Carbón (negro)",dark:true,accent:0x5b8bf0,panel:0x0d0d10,chrome:0x0a0a0c,field:0x000000,text:0xf0f0f3,dim:0x7d7d85,border:0x1c1c20,kw:0x79a6ff,string:0xd58ae6,comment:0x6fbf72,line:0xff9f45},
+    ThemeSpec{key:"07_solar_claro",name:"Solar (claro cálido)",dark:false,accent:0x268bd2,panel:0xfdf6e3,chrome:0xeee8d5,field:0xfdf6e3,text:0x073642,dim:0x93a1a1,border:0xe4ddc8,kw:0x859900,string:0x2aa198,comment:0x93a1a1,line:0xcb4b16},
+    ThemeSpec{key:"08_solar_oscuro",name:"Solar (oscuro)",dark:true,accent:0x268bd2,panel:0x073642,chrome:0x001f27,field:0x00222b,text:0xeee8d5,dim:0x839496,border:0x0a3a46,kw:0x859900,string:0x2aa198,comment:0x586e75,line:0xcb4b16},
+    ThemeSpec{key:"09_nordico",name:"Nórdico",dark:true,accent:0x88c0d0,panel:0x3b4252,chrome:0x2b303b,field:0x292e39,text:0xeceff4,dim:0xa7b0c0,border:0x434c5e,kw:0x81a1c1,string:0xa3be8c,comment:0x616e88,line:0xd08770},
+    ThemeSpec{key:"10_dracula",name:"Drácula",dark:true,accent:0xbd93f9,panel:0x343746,chrome:0x21222c,field:0x21222c,text:0xf8f8f2,dim:0xa6accd,border:0x44475a,kw:0xff79c6,string:0xf1fa8c,comment:0x6272a4,line:0xffb86c},
+    ThemeSpec{key:"11_monokai",name:"Monokai",dark:true,accent:0x66d9ef,panel:0x2f302a,chrome:0x1f201b,field:0x1f201b,text:0xf8f8f2,dim:0xa6a692,border:0x3b3c34,kw:0xf92672,string:0xe6db74,comment:0x75715e,line:0xfd971f},
+    ThemeSpec{key:"12_papel",name:"Papel (sepia)",dark:false,accent:0xa0522d,panel:0xfffdf8,chrome:0xf1ead9,field:0xfffdf8,text:0x3a342b,dim:0x948b78,border:0xe7dfcd,kw:0x8a6d3b,string:0xa0522d,comment:0x7d8c5a,line:0x6b8e23},
+    ThemeSpec{key:"13_bosque",name:"Bosque (verde)",dark:false,accent:0x2e7d4f,panel:0xffffff,chrome:0xf2f6f1,field:0xffffff,text:0x17241a,dim:0x5e7362,border:0xe2ebe2,kw:0x2e7d4f,string:0x9b6fb8,comment:0x7a8c5a,line:0xd98841},
+    ThemeSpec{key:"14_oceano",name:"Océano (turquesa)",dark:false,accent:0x0e7490,panel:0xffffff,chrome:0xeef5f8,field:0xffffff,text:0x0f2730,dim:0x567883,border:0xdde9ee,kw:0x0e7490,string:0x9333ea,comment:0x2e8b57,line:0xe07a1a},
+    ThemeSpec{key:"16_neon",name:"Neón (cibernético)",dark:true,accent:0x00e5ff,panel:0x0f1626,chrome:0x070a12,field:0x070a12,text:0xd6e4ff,dim:0x6d7fa8,border:0x1a2540,kw:0xff3d81,string:0xc792ea,comment:0x4a6fa5,line:0xff3d81},
+    ThemeSpec{key:"17_grafito",name:"Grafito (gris)",dark:false,accent:0x334155,panel:0xffffff,chrome:0xf4f4f6,field:0xffffff,text:0x1f2024,dim:0x6c6f78,border:0xe6e6ea,kw:0x334155,string:0x8e44ad,comment:0x4a7a4a,line:0xe07a1a},
+    ThemeSpec{key:"18_menta",name:"Menta (fresco)",dark:false,accent:0x10b981,panel:0xffffff,chrome:0xf0faf5,field:0xffffff,text:0x10241b,dim:0x5a7a6c,border:0xdcefe6,kw:0x0ea5a5,string:0x9333ea,comment:0x2e8b57,line:0xe0761a},
+    ThemeSpec{key:"20_indigo",name:"Índigo (violeta)",dark:false,accent:0x4f46e5,panel:0xffffff,chrome:0xf1f1fb,field:0xffffff,text:0x1a1a2e,dim:0x666684,border:0xe4e4f3,kw:0x4f46e5,string:0x9333ea,comment:0x2e7d4f,line:0xe0761a},
+];
 
 pub struct Palette {
     pub accent: Color32,
@@ -51,93 +161,9 @@ pub struct Palette {
     pub icon_green_light: Color32,
 }
 
-/// The colours, light by default or dark when `dark` is asked for or the theme is set to dark.
-pub fn palette(dark: bool) -> Palette {
-    if dark || dark_mode() { dark_palette() } else { light_palette() }
-}
-
-fn light_palette() -> Palette {
-    Palette {
-        accent: Color32::from_rgb(0x1f, 0x4f, 0xd1),
-        chrome: Color32::from_rgb(0xe9, 0xed, 0xf5),
-        header: Color32::from_rgb(0xd9, 0xe1, 0xf0),
-        panel: Color32::WHITE,
-        canvas: Color32::WHITE,
-        dots: Color32::from_rgb(0xe3, 0xe7, 0xef),
-        block: Color32::WHITE,
-        block_border: Color32::from_rgb(0x1a, 0x1a, 0x1a),
-        link: Color32::from_rgb(0x1a, 0x1a, 0x1a),
-        error: Color32::from_rgb(0xc6, 0x28, 0x28),
-        text: Color32::from_rgb(0x10, 0x10, 0x10),
-        text_dim: Color32::from_rgb(0x55, 0x5b, 0x6a),
-        plot_bg: Color32::WHITE,
-        grid: Color32::from_rgb(0xe2, 0xe5, 0xec),
-        axis: Color32::from_rgb(0x40, 0x40, 0x40),
-        // Line colours for successive plots: blue, orange, a darker yellow, purple, green, cyan, red.
-        series: [
-            Color32::from_rgb(0x1f, 0x5f, 0xc8),
-            Color32::from_rgb(0xe0, 0x6c, 0x1a),
-            Color32::from_rgb(0xd1, 0xa3, 0x13),
-            Color32::from_rgb(0x7d, 0x3c, 0x9e),
-            Color32::from_rgb(0x52, 0x9e, 0x2c),
-            Color32::from_rgb(0x2f, 0xa7, 0xd6),
-            Color32::from_rgb(0xa8, 0x24, 0x3a),
-        ],
-        keyword: Color32::from_rgb(0x1f, 0x3f, 0xd8),
-        comment: Color32::from_rgb(0x2a, 0x82, 0x2e),
-        string: Color32::from_rgb(0x9b, 0x2c, 0xb8),
-        number: Color32::from_rgb(0x10, 0x10, 0x10),
-        prompt: Color32::from_rgb(0x30, 0x30, 0x30),
-        run: Color32::from_rgb(0x1e, 0x8e, 0x3e),
-        icon_line: Color32::from_rgb(0x2b, 0x33, 0x45),
-        icon_dark: Color32::from_rgb(0x24, 0x2c, 0x3d),
-        icon_yellow: Color32::from_rgb(0xf2, 0xb5, 0x3a),
-        icon_yellow_light: Color32::from_rgb(0xfb, 0xdc, 0x8c),
-        icon_blue_light: Color32::from_rgb(0xbf, 0xd2, 0xfa),
-        icon_green_light: Color32::from_rgb(0x9b, 0xe0, 0xa8),
-    }
-}
-
-/// A dark look in the same spirit: near-black panels, a brighter control blue, light ink.
-fn dark_palette() -> Palette {
-    Palette {
-        accent: Color32::from_rgb(0x5b, 0x8b, 0xf0),
-        chrome: Color32::from_rgb(0x23, 0x2a, 0x36),
-        header: Color32::from_rgb(0x2d, 0x36, 0x47),
-        panel: Color32::from_rgb(0x1a, 0x1f, 0x29),
-        canvas: Color32::from_rgb(0x16, 0x1b, 0x23),
-        dots: Color32::from_rgb(0x2b, 0x33, 0x42),
-        block: Color32::from_rgb(0x23, 0x2a, 0x36),
-        block_border: Color32::from_rgb(0xc2, 0xc8, 0xd2),
-        link: Color32::from_rgb(0xc2, 0xc8, 0xd2),
-        error: Color32::from_rgb(0xff, 0x6b, 0x6b),
-        text: Color32::from_rgb(0xe6, 0xe9, 0xef),
-        text_dim: Color32::from_rgb(0x99, 0xa1, 0xb1),
-        plot_bg: Color32::from_rgb(0x16, 0x1b, 0x23),
-        grid: Color32::from_rgb(0x2e, 0x37, 0x45),
-        axis: Color32::from_rgb(0xaa, 0xb1, 0xbe),
-        series: [
-            Color32::from_rgb(0x5b, 0x8b, 0xf0),
-            Color32::from_rgb(0xff, 0x9f, 0x45),
-            Color32::from_rgb(0xf0, 0xcf, 0x4a),
-            Color32::from_rgb(0xb0, 0x77, 0xd6),
-            Color32::from_rgb(0x6f, 0xc2, 0x4a),
-            Color32::from_rgb(0x4f, 0xc3, 0xe8),
-            Color32::from_rgb(0xff, 0x70, 0x84),
-        ],
-        keyword: Color32::from_rgb(0x7a, 0xa2, 0xff),
-        comment: Color32::from_rgb(0x6f, 0xbf, 0x72),
-        string: Color32::from_rgb(0xd5, 0x8a, 0xe6),
-        number: Color32::from_rgb(0xe6, 0xe9, 0xef),
-        prompt: Color32::from_rgb(0xc2, 0xc8, 0xd2),
-        run: Color32::from_rgb(0x35, 0xc1, 0x5f),
-        icon_line: Color32::from_rgb(0xc2, 0xc8, 0xd2),
-        icon_dark: Color32::from_rgb(0xaa, 0xb1, 0xbe),
-        icon_yellow: Color32::from_rgb(0xf2, 0xb5, 0x3a),
-        icon_yellow_light: Color32::from_rgb(0xc9, 0xa8, 0x60),
-        icon_blue_light: Color32::from_rgb(0x3f, 0x55, 0x82),
-        icon_green_light: Color32::from_rgb(0x4e, 0x8c, 0x5e),
-    }
+/// The colours of the chosen theme.
+pub fn palette(_dark: bool) -> Palette {
+    build(&THEMES[current()])
 }
 
 /// A plot format letter (`'r'`, `'k'`…) as a colour.

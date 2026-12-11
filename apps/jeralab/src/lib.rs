@@ -186,6 +186,8 @@ struct Saved {
     top_tab: TopTab,
     #[serde(default)]
     dark: bool,
+    #[serde(default)]
+    theme: String,
 }
 
 const WELCOME_SCRIPT: &str = "% Script de ejemplo: pulsa «Ejecutar» (o F5).
@@ -339,7 +341,11 @@ impl App {
             styled_for: None,
             touch: cfg!(target_os = "android"),
         };
-        theme::set_dark(saved.dark);
+        if saved.theme.is_empty() {
+            theme::set_dark(saved.dark);
+        } else {
+            theme::set_theme_key(&saved.theme);
+        }
         app.run_startup_env();
         app.undo_base = app.diagram.clone();
         app
@@ -999,18 +1005,49 @@ impl App {
                     ui.heading("Ajustes");
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new("Tema").strong());
-                    ui.label(egui::RichText::new("Claro para el día, oscuro para la noche. Se recuerda entre sesiones.").small().color(pal.text_dim));
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        let dark = theme::dark_mode();
-                        if ui.selectable_label(!dark, "  ☀  Claro  ").clicked() {
-                            theme::set_dark(false);
-                        }
-                        if ui.selectable_label(dark, "  🌙  Oscuro  ").clicked() {
-                            theme::set_dark(true);
-                        }
+                    ui.label(
+                        egui::RichText::new("Toca uno para cambiar el aspecto de toda la app. Se recuerda entre sesiones.")
+                            .small()
+                            .color(pal.text_dim),
+                    );
+                    ui.add_space(6.0);
+                    let cur = theme::current();
+                    egui::ScrollArea::vertical().max_height(380.0).auto_shrink([false, false]).show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            for i in 0..theme::theme_count() {
+                                let (bg, acc, tx) = theme::theme_preview(i);
+                                let on = i == cur;
+                                let (rect, resp) = ui.allocate_exact_size(egui::vec2(200.0, 40.0), egui::Sense::click());
+                                let p = ui.painter_at(rect);
+                                p.rect_filled(rect, 7.0, bg);
+                                let edge = if on { acc } else { pal.header };
+                                p.rect_stroke(rect, 7.0, egui::Stroke::new(if on { 2.0 } else { 1.0 }, edge), egui::StrokeKind::Inside);
+                                // accent swatch on the left
+                                let sw = egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 8.0), egui::vec2(24.0, 24.0));
+                                p.rect_filled(sw, 5.0, acc);
+                                p.text(
+                                    egui::pos2(sw.right() + 10.0, rect.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    theme::theme_name(i),
+                                    egui::FontId::proportional(13.0),
+                                    tx,
+                                );
+                                if on {
+                                    p.text(
+                                        egui::pos2(rect.right() - 10.0, rect.center().y),
+                                        egui::Align2::RIGHT_CENTER,
+                                        "✓",
+                                        egui::FontId::proportional(14.0),
+                                        acc,
+                                    );
+                                }
+                                if resp.clicked() {
+                                    theme::set_theme(i);
+                                }
+                            }
+                        });
                     });
-                    ui.add_space(14.0);
+                    ui.add_space(10.0);
                     ui.separator();
                     ui.add_space(6.0);
                     if ui.button("Cerrar").clicked() {
@@ -1370,6 +1407,7 @@ impl eframe::App for App {
             page: self.page,
             top_tab: self.top_tab,
             dark: theme::dark_mode(),
+            theme: theme::current_key().to_string(),
         };
         eframe::set_value(storage, SAVE_KEY, &saved);
     }
