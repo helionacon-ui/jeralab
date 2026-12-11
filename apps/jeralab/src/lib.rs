@@ -1372,6 +1372,7 @@ mod android {
     /// Copies files to and from the device's public Download/JeraMath folder with MediaStore, so
     /// any file manager can see them and no storage permission is needed. All through JNI, since
     /// MediaStore is a Java API; each call attaches to the JVM for the current thread.
+    #[allow(unsafe_code)]
     mod dl {
         use jni::JavaVM;
         use jni::objects::{JObject, JValue};
