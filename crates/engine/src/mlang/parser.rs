@@ -68,6 +68,9 @@ pub struct FuncDef {
     pub params: Vec<String>,
     pub outs: Vec<String>,
     pub body: Vec<Stmt>,
+    /// Functions defined inside this one, before its `end`. They share this function's
+    /// variables (all but their own parameters and outputs).
+    pub nested: Vec<FuncDef>,
 }
 
 pub struct Program {
@@ -181,6 +184,12 @@ impl Parser {
     }
 
     fn function(&mut self) -> R<()> {
+        let def = self.parse_function()?;
+        self.functions.push(def);
+        Ok(())
+    }
+
+    fn parse_function(&mut self) -> R<FuncDef> {
         self.next(); // function
         // [a, b] = name(...) | a = name(...) | name(...)
         let mut outs = Vec::new();
@@ -220,12 +229,19 @@ impl Parser {
                 }
             }
         }
-        let body = self.block(&["end", "function"], true)?;
+        // The body, with any functions defined inside it (before this one's `end`) as nested
+        // functions. The first `function` reached before an `end` begins the nested ones.
+        let mut body = self.block(&["end", "function"], true)?;
+        let mut nested = Vec::new();
+        while self.is_kw("function") {
+            nested.push(self.parse_function()?);
+            let more = self.block(&["end", "function"], true)?;
+            body.extend(more);
+        }
         if self.is_kw("end") {
             self.next();
         }
-        self.functions.push(FuncDef { name, params, outs, body });
-        Ok(())
+        Ok(FuncDef { name, params, outs, body, nested })
     }
 
     fn end_of_statement(&mut self) -> R<bool> {

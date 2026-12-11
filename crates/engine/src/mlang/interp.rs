@@ -124,6 +124,9 @@ pub struct Interp {
     pub vars: BTreeMap<String, Value>,
     /// Functions defined in scripts, by name.
     pub functions: HashMap<String, Rc<FuncDef>>,
+    /// While a function with nested functions runs, the nested ones visible to it, so they can
+    /// call each other and share their parent's variables. One frame per active such function.
+    pub(crate) nested_fns: Vec<HashMap<String, Rc<FuncDef>>>,
     pub out: String,
     pub figures: Vec<Figure>,
     /// `hold on`: the next `plot` adds to the current axes.
@@ -196,6 +199,7 @@ impl Interp {
         Self {
             vars: BTreeMap::new(),
             functions: HashMap::new(),
+            nested_fns: Vec::new(),
             out: String::new(),
             figures: Vec::new(),
             hold: false,
@@ -733,6 +737,10 @@ impl Interp {
 
     /// Calls a function by name: one written in a script, else a built-in.
     pub fn call_function(&mut self, name: &str, args: Vec<Value>, nout: usize) -> R<Vec<Value>> {
+        // A nested function in view shares the running function's variables.
+        if let Some(f) = self.nested_fns.iter().rev().find_map(|frame| frame.get(name)).cloned() {
+            return self.call_nested(&f, args, nout);
+        }
         if let Some(f) = self.functions.get(name).cloned() {
             return self.call_user(&f, args, nout);
         }
@@ -832,7 +840,14 @@ impl Interp {
         scope.insert("nargin".into(), Value::scalar(nargin as f64));
         scope.insert("nargout".into(), Value::scalar(nout as f64));
         let saved = std::mem::replace(&mut self.vars, scope);
+        let has_nested = !f.nested.is_empty();
+        if has_nested {
+            self.nested_fns.push(f.nested.iter().map(|g| (g.name.clone(), Rc::new(g.clone()))).collect());
+        }
         let r = self.block(&f.body);
+        if has_nested {
+            self.nested_fns.pop();
+        }
         let local = std::mem::replace(&mut self.vars, saved);
         self.depth -= 1;
         r.map_err(|e| format!("in {}: {e}", f.name))?;
@@ -846,6 +861,83 @@ impl Interp {
                 None if k == 0 && nout == 0 => break,
                 None => return Err(format!("{}: the output '{o}' was never set", f.name)),
             }
+        }
+        Ok(outs)
+    }
+
+    /// Calls a nested function: its parameters and outputs are its own, every other variable is
+    /// shared with the function it is defined in (the current `self.vars`).
+    fn call_nested(&mut self, f: &FuncDef, args: Vec<Value>, nout: usize) -> R<Vec<Value>> {
+        if args.len() > f.params.len() && !f.params.last().is_some_and(|p| p == "varargin") {
+            return Err(format!("{}: called with {} arguments, takes {}", f.name, args.len(), f.params.len()));
+        }
+        self.depth += 1;
+        if self.depth > 256 {
+            self.depth -= 1;
+            return Err(format!("{}: max recursion depth reached", f.name));
+        }
+        // What is local to this nested call: its parameters, outputs and the two counts. Their
+        // earlier values are put back afterwards, so the shared workspace is left as it was.
+        let locals: Vec<String> = f
+            .params
+            .iter()
+            .chain(&f.outs)
+            .filter(|n| *n != "~" && *n != "varargin")
+            .chain([&"nargin".to_string(), &"nargout".to_string()])
+            .cloned()
+            .collect();
+        let saved: Vec<(String, Option<Value>)> = locals.iter().map(|n| (n.clone(), self.vars.get(n).cloned())).collect();
+        let nargin = args.len();
+        let mut it = args.into_iter();
+        for p in &f.params {
+            if p == "varargin" {
+                let rest: Vec<Value> = it.by_ref().collect();
+                let n = rest.len();
+                self.vars.insert(p.clone(), Value::Cell(Box::new(Cell { rows: 1, cols: n, items: rest })));
+            } else if let Some(a) = it.next() {
+                if p != "~" {
+                    self.vars.insert(p.clone(), a);
+                }
+            } else {
+                self.vars.remove(p);
+            }
+        }
+        self.vars.insert("nargin".into(), Value::scalar(nargin as f64));
+        self.vars.insert("nargout".into(), Value::scalar(nout as f64));
+        // Its own nested functions, if any, are visible while it runs.
+        let has_nested = !f.nested.is_empty();
+        if has_nested {
+            self.nested_fns.push(f.nested.iter().map(|g| (g.name.clone(), Rc::new(g.clone()))).collect());
+        }
+        let r = self.block(&f.body);
+        if has_nested {
+            self.nested_fns.pop();
+        }
+        let mut outs = Vec::new();
+        let mut err = None;
+        for (k, o) in f.outs.iter().enumerate() {
+            if k >= nout.max(1) {
+                break;
+            }
+            match self.vars.get(o) {
+                Some(v) => outs.push(v.clone()),
+                None if k == 0 && nout == 0 => break,
+                None => {
+                    err = Some(format!("{}: the output '{o}' was never set", f.name));
+                    break;
+                }
+            }
+        }
+        for (n, v) in saved {
+            match v {
+                Some(v) => self.vars.insert(n, v),
+                None => self.vars.remove(&n),
+            };
+        }
+        self.depth -= 1;
+        r.map_err(|e| format!("in {}: {e}", f.name))?;
+        if let Some(e) = err {
+            return Err(e);
         }
         Ok(outs)
     }

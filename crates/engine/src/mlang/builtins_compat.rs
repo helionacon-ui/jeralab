@@ -51,8 +51,16 @@ const ON_AXES: &[&str] = &[
 ];
 
 fn handle(class: &str) -> Value {
+    handle_with(class, Vec::new())
+}
+
+/// A graphics handle, with the properties it keeps (a control remembers its initial value).
+fn handle_with(class: &str, props: Vec<(String, Value)>) -> Value {
     let mut f = Fields::new();
     f.insert("class__".into(), Value::Str(class.into()));
+    for (k, v) in props {
+        f.insert(k, v);
+    }
     Value::Struct(Box::new(f))
 }
 
@@ -249,7 +257,22 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Option<
         );
     }
     if matches!(name, "set" | "get") && args.first().is_some_and(|a| handle_class(a).is_some()) {
-        return Some(if name == "set" { Ok(Vec::new()) } else { Err("get: figures, axes and controls keep no properties here".into()) });
+        if name == "get" {
+            // A control keeps the value it was made with (sliders can't move here, so it stays).
+            let prop = arg_str(args, 1).unwrap_or_default();
+            if let Some(Value::Struct(fields)) = args.first() {
+                if let Some(v) = fields.get(&prop) {
+                    return Some(Ok(vec![v.clone()]));
+                }
+                // Sensible empties, so a read of an unset property doesn't stop the program.
+                return Some(Ok(vec![match prop.as_str() {
+                    "Value" | "Min" => Value::scalar(0.0),
+                    "Max" => Value::scalar(1.0),
+                    _ => Value::Str(String::new()),
+                }]));
+            }
+        }
+        return Some(Ok(Vec::new()));
     }
     if matches!(name, "delete" | "close" | "uistack" | "uiwait" | "waitfor") && args.first().is_some_and(|a| handle_class(a).is_some()) {
         return Some(Ok(Vec::new()));
@@ -386,12 +409,21 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
             Ok(Vec::new())
         }
         "uicontrol" => {
-            let label = args.windows(2).find(|w| matches!(&w[0], Value::Str(k) if k == "String")).map(|w| w[1].to_string());
-            crate::control::warn(match label {
-                Some(l) => format!("uicontrol: buttons, sliders and text boxes on a figure don't exist here; '{l}' is left out"),
-                None => "uicontrol: buttons, sliders and text boxes on a figure don't exist here".into(),
-            });
-            Ok(vec![handle("uicontrol")])
+            // Its properties are kept so get(h, 'Value') and get(h, 'String') read them back,
+            // but a slider or button can't be operated here: the program draws its first state.
+            let mut props = Vec::new();
+            for pair in args.chunks(2) {
+                if let [Value::Str(key), v] = pair
+                    && matches!(key.as_str(), "Style" | "String" | "Value" | "Min" | "Max")
+                {
+                    props.push((key.clone(), v.clone()));
+                }
+            }
+            let style = props.iter().find(|(k, _)| k == "Style").map(|(_, v)| v.to_string()).unwrap_or_default();
+            if matches!(style.as_str(), "slider" | "pushbutton" | "popupmenu" | "checkbox" | "radiobutton" | "togglebutton") {
+                crate::control::warn(format!("uicontrol: a '{style}' on a figure can't be operated here; the drawing shows its initial state"));
+            }
+            Ok(vec![handle_with("uicontrol", props)])
         }
         "inputdlg" => {
             // The questions of the dialog are asked one by one, as input(…, 's') does.

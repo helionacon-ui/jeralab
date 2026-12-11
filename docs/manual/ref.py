@@ -150,6 +150,7 @@ REFERENCE = [
  ("fig = figure('Name', 'x'); ax = axes; plot(ax, x, y); cla(ax)", "Los identificadores de figura y de ejes se aceptan; hay unos ejes activos cada vez. En un bucle de animación queda el último fotograma."),
  ("patch('XData', x, 'YData', y)   quiver(x, y, u, v)", "Contorno cerrado y flechas."),
  ("inputdlg({'L1:', 'L2:'})", "Pregunta cada dato en un diálogo, uno tras otro."),
+ ("uicontrol('Style', 'slider', 'Value', v)", "Los deslizadores y botones no se operan aquí; el programa sigue con un aviso y dibuja el estado inicial. get(h, 'Value') lee el valor con que se creó."),
  ("function principal() … end", "Un archivo solo de funciones ejecuta la primera, como al pulsar Ejecutar en el escritorio."),
 ]),
 ("Gráficas", "Cada figura se abre en su ventana (pestañas en el móvil). En «Ajustes» se cambian color, grosor y nombre de cada línea, límites, escala logarítmica, rejilla y títulos.", [
@@ -331,7 +332,7 @@ MISSING = [
  ("Archivos .slx y .mat binarios", "No se pueden abrir: no tienen formato público. Los modelos se hacen en el editor de la app; load lee texto y CSV."),
  ("rlocfind(G) pinchando, sisotool, pidTuner, r.teach", "Las herramientas interactivas no existen. rlocfind necesita el punto; sisotool y ltiview dibujan el lugar de las raíces o el escalón, con aviso."),
  ("linmod, linearize", "No hay linealización de modelos de bloques."),
- ("uicontrol, sliders, botones en figuras", "No existen: el programa sigue, con un aviso, pero sin el control. Las funciones anidadas (definidas dentro de otra función, compartiendo sus variables) tampoco."),
+ ("Deslizadores y botones en figuras (uicontrol)", "No se pueden mover: el programa sigue con un aviso y dibuja el estado inicial. Las funciones anidadas sí funcionan."),
  ("mstraj, ikine6s exacto, r.rne, r.gravload, r.inertia", "Sin trayectorias por varios puntos ni dinámica del robot. ikine6s da una solución numérica."),
  ("loadrobot, rigidBodyTree, inverseKinematics", "Los objetos de la toolbox oficial de robótica no existen: usa Link y SerialLink."),
  ("print, saveas, contour", "No se guardan figuras en archivo (haz una captura) ni hay curvas de nivel."),

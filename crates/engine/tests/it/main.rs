@@ -646,3 +646,24 @@ fn what_course_scripts_lean_on() {
     assert!(it.take_output().contains('6'));
     assert_eq!(it.figures.last().map(|f| f.axes[0].1.series.len()), Some(1));
 }
+
+#[test]
+fn nested_functions_share_the_outer_variables() {
+    // The nested function shares `total` (it changes the outer one), but its parameter `v` is
+    // its own: the outer `v` is left at 7.
+    let it = run(
+        "function r = contar()\n  total = 0;\n  v = 7;\n  for k = 1:3\n    acum(k);\n  end\n  r = total + v;\n  function acum(v)\n    total = total + v;\n  end\nend\n s = contar();",
+    );
+    assert!(close(num(&it, "s")[0], 6.0 + 7.0), "{}", num(&it, "s")[0]);
+}
+
+#[test]
+fn a_command_with_a_trailing_comment_ignores_it() {
+    let dir = std::env::temp_dir().join(format!("jeralab-cmd-comment-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut it = Interp::new();
+    it.data_dir = Some(dir.clone());
+    it.run("a = 7; M = magic(3);\nsave datos a M            % guarda las dos variables\nclear;\nload datos;              % las recupera\nb = a + M(1, 1);").unwrap();
+    assert!(close(num(&it, "b")[0], 7.0 + 8.0));
+    std::fs::remove_dir_all(&dir).ok();
+}

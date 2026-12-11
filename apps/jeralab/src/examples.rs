@@ -51,6 +51,10 @@ pub(crate) const ROBOT_PROGRAMS: &[Program] = &[
     program!("interpolador_graficado_no_confirm", "Trayectoria de 2 eslabones con consulta de posición, velocidad y aceleración."),
     program!("interpolador_graficado_2_3eslab", "Trayectoria de un brazo de 2 o 3 eslabones, con consulta de ángulos."),
     program!("calculateForwardKinematics", "Cinemática directa e inversa de 2 o 3 eslabones a lo largo de una trayectoria."),
+    program!(
+        "dibujo_pos",
+        "Brazo de 2 eslabones con L1, L2, θ1 y θ2: lo dibuja con sus ejes. Los deslizadores no se mueven aquí; muestra la posición inicial."
+    ),
 ];
 
 /// The programs shown after the examples of a subject.
@@ -862,6 +866,7 @@ mod tests {
             ("interpolador_graficado_no_confirm", &["1", "1", "2", "2", "0", "0", "90", "0", "2", "1", "fin"]),
             ("interpolador_graficado_2_3eslab", &["2", "1", "1", "2", "1", "0", "0", "90", "0", "2", "1", "fin"]),
             ("calculateForwardKinematics", &["2", "1", "1", "2", "1", "0", "0", "90", "0", "2", "1", "fin"]),
+            ("dibujo_pos", &["1", "1", "30", "45"]),
         ];
         assert_eq!(answers.len(), ROBOT_PROGRAMS.len());
         let mut out = std::collections::HashMap::new();
@@ -885,6 +890,8 @@ mod tests {
         for name in ["interpolador_graficado", "interpolador_graficado_no_confirm", "interpolador_graficado_2_3eslab", "calculateForwardKinematics"] {
             assert_eq!(out[name].1, 2, "{name}: the arm and the three curves");
         }
+        // dibujo_pos draws the arm once (nested functions sharing L1, L2 and the sliders' values).
+        assert_eq!(out["dibujo_pos"].1, 1, "dibujo_pos: the drawing of the arm");
     }
 
     #[test]

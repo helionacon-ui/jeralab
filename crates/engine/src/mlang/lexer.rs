@@ -190,8 +190,17 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
                     j += 1;
                 }
                 if chars.get(j).is_some_and(|ch| !matches!(ch, '=' | '(' | '\n' | ';' | ',')) {
+                    // To the end of the line, but a comment (% or #) outside quotes ends it.
                     let mut end = j;
-                    while end < chars.len() && !matches!(chars[end], '\n' | ';') {
+                    let mut quote: Option<char> = None;
+                    while end < chars.len() && chars[end] != '\n' {
+                        match chars[end] {
+                            q @ ('\'' | '"') if quote.is_none() => quote = Some(q),
+                            q if quote == Some(q) => quote = None,
+                            ';' if quote.is_none() => break,
+                            '%' | '#' if quote.is_none() => break,
+                            _ => {}
+                        }
                         end += 1;
                     }
                     let text: String = chars[j..end].iter().collect();
