@@ -683,7 +683,7 @@ pub(crate) const SUBJECTS: &[Subject] = &[
                 title: "Prueba 12: archivos y modelo de bloques",
                 lines: &[
                     ("a = 7; M = magic(3);", "datos"),
-                    ("save prueba_datos a M", "guarda en Documentos/JeraLab"),
+                    ("save prueba_datos a M", "guarda en la carpeta JeraMath de la app"),
                     ("clear; load prueba_datos; a", "tras borrar y cargar debe salir 7"),
                     ("csvwrite('prueba_tabla.csv', M); N = csvread('prueba_tabla.csv')", "debe salir la misma matriz mágica: 8 1 6 / 3 5 7 / 4 9 2"),
                     (

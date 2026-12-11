@@ -178,9 +178,9 @@ fn number_table(text: &str) -> R<Matrix> {
     Ok(m)
 }
 
-const SAVE_HEADER: &str = "# JeraLab variables 1";
-/// The header files saved under the app's earlier name carry.
-const OLD_SAVE_HEADER: &str = "# OctaveCraft variables 1";
+const SAVE_HEADER: &str = "# JeraMath variables 1";
+/// Headers that files saved under the app's earlier names carry.
+const OLD_SAVE_HEADERS: &[&str] = &["# JeraLab variables 1", "# OctaveCraft variables 1"];
 
 fn save_text(it: &Interp, names: &[String]) -> (String, Vec<String>) {
     let mut out = String::from(SAVE_HEADER);
@@ -223,7 +223,7 @@ fn load_text(it: &mut Interp, text: &str, stem: &str) -> R<Vec<String>> {
     if text.starts_with("MATLAB") {
         return Err("load: binary .mat files of other programs can't be read; export the data there as text or CSV".into());
     }
-    if !text.starts_with(SAVE_HEADER) && !text.starts_with(OLD_SAVE_HEADER) {
+    if !text.starts_with(SAVE_HEADER) && !OLD_SAVE_HEADERS.iter().any(|h| text.starts_with(h)) {
         let m = number_table(text).map_err(|e| format!("load: {e}"))?;
         let name: String = stem.chars().map(|ch| if ch.is_alphanumeric() || ch == '_' { ch } else { '_' }).collect();
         it.set(&name, Value::Num(m));
@@ -498,10 +498,10 @@ pub fn help_text(it: &Interp, word: &str) -> String {
     } else if let Some((_, hint)) = HINTS.iter().find(|(n, _)| *n == word) {
         format!("{word}:  {hint}")
     } else if super::builtins::exists(word) {
-        format!("'{word}' es una función incluida en JeraLab (sin texto de ayuda todavía).")
+        format!("'{word}' es una función incluida en JeraMath (sin texto de ayuda todavía).")
     } else {
         let near: Vec<&str> = super::builtins::all_names().into_iter().filter(|n| n.contains(word)).take(12).collect();
-        if near.is_empty() { format!("'{word}' no existe en JeraLab.") } else { format!("'{word}' no existe. Parecidas: {}", near.join(", ")) }
+        if near.is_empty() { format!("'{word}' no existe en JeraMath.") } else { format!("'{word}' no existe. Parecidas: {}", near.join(", ")) }
     }
 }
 

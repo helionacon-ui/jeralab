@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Builds docs/manual/JeraLab - Manual de uso.pdf. Needs reportlab and the DejaVu fonts.
+"""Builds docs/manual/JeraMath - Manual de uso.pdf. Needs reportlab and the DejaVu fonts.
 The examples come from apps/jeralab/src/examples.rs; their outputs, from a program that runs a
 script through the engine and prints what the command window would (argument: --runner PATH).
 Run from the repository root: python3 docs/manual/make_manual.py --runner PATH"""
@@ -175,7 +175,7 @@ def page(c, doc):
     rune(c, 14 * mm, h - 10.2 * mm, 9.4 * mm, colors.white)
     c.setFillColor(colors.white)
     c.setFont("Sans-Bold", 9.5)
-    c.drawString(25 * mm, h - 7.2 * mm, "JeraLab · Manual de uso")
+    c.drawString(25 * mm, h - 7.2 * mm, "JeraMath · Manual de uso")
     c.setFont("Sans", 8.5)
     c.setFillColor(DIM)
     c.drawCentredString(w / 2, 9 * mm, "%d" % doc.page)
@@ -192,7 +192,7 @@ def cover(c, doc):
     rune(c, w / 2 - 45 * mm, h * 0.52, 90 * mm, colors.white)
     c.setFillColor(colors.white)
     c.setFont("Sans-Bold", 44)
-    c.drawCentredString(w / 2, h * 0.43, "JeraLab")
+    c.drawCentredString(w / 2, h * 0.43, "JeraMath")
     c.setFont("Sans", 17)
     c.drawCentredString(w / 2, h * 0.385, "Manual de uso")
     c.setFont("Sans", 11.5)
@@ -207,7 +207,7 @@ def cover(c, doc):
 def build(runner, out_path):
     W = A4[0] - 36 * mm
     doc = Doc(out_path, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=19 * mm, bottomMargin=16 * mm,
-              title="JeraLab - Manual de uso", author="JeraLab", subject="Instrucciones de uso y referencia de funciones")
+              title="JeraMath - Manual de uso", author="JeraMath", subject="Instrucciones de uso y referencia de funciones")
     frame = Frame(doc.leftMargin, doc.bottomMargin, W, A4[1] - doc.topMargin - doc.bottomMargin, id="f", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     doc.addPageTemplates([PageTemplate(id="cover", frames=[frame], onPage=cover), PageTemplate(id="page", frames=[frame], onPage=page)])
     s = [NextPageTemplate("page"), PageBreak()]
@@ -218,7 +218,7 @@ def build(runner, out_path):
 
     # ----- 1 -----
     s += [P("1. Primeros pasos", h1),
-          P("JeraLab es un entorno de cálculo para Android (tableta y móvil): una ventana de comandos con el indicador <font name='Mono'>&gt;&gt;</font>, "
+          P("JeraMath es un entorno de cálculo para Android (tableta y móvil): una ventana de comandos con el indicador <font name='Mono'>&gt;&gt;</font>, "
             "un editor de scripts <font name='Mono'>.m</font>, un editor de modelos de bloques y ventanas de gráficas. Usa la sintaxis habitual de los scripts "
             "de cálculo numérico, de modo que los apuntes y las prácticas de clase se pueden teclear tal cual."),
           P("Instalación", h2),
@@ -401,8 +401,8 @@ def build(runner, out_path):
 
     # ----- 7 -----
     s += [P("7. Diferencias y límites", h1),
-          P("JeraLab sigue la sintaxis de los programas de escritorio, pero es un programa propio y no los reproduce por completo. Esto es lo que conviene saber antes de una práctica:"),
-          table([["Qué", "Cómo se comporta JeraLab"]] + [list(m) for m in MISSING], [62 * mm, W - 62 * mm]),
+          P("JeraMath sigue la sintaxis de los programas de escritorio, pero es un programa propio y no los reproduce por completo. Esto es lo que conviene saber antes de una práctica:"),
+          table([["Qué", "Cómo se comporta JeraMath"]] + [list(m) for m in MISSING], [62 * mm, W - 62 * mm]),
           P("Cuando algo no está disponible, la app lo dice con un mensaje de error en lugar de dar un resultado aproximado sin avisar. "
             "Las aproximaciones (retardos en un lazo, ajuste automático de PID, inversa numérica) se anuncian con una línea <font name='Mono'>warning:</font>.", small),
           P("Problemas frecuentes", h2),
@@ -415,7 +415,7 @@ def build(runner, out_path):
                  ["Una gráfica no aparece", "Pestaña GRÁFICAS de la cinta (o página «Gráficas» en el móvil): puede estar cerrada."]],
                 [62 * mm, W - 62 * mm]),
           Spacer(1, 10),
-          P("JeraLab es software libre (licencia MIT o Apache-2.0), escrito desde cero en Rust a partir de documentación pública y libros de texto. "
+          P("JeraMath es software libre (licencia MIT o Apache-2.0), escrito desde cero en Rust a partir de documentación pública y libros de texto. "
             "No contiene código de otros programas de cálculo ni está afiliado a sus autores.", small)]
 
     doc.multiBuild(s)
@@ -424,6 +424,6 @@ def build(runner, out_path):
 
 if __name__ == "__main__":
     runner = sys.argv[sys.argv.index("--runner") + 1] if "--runner" in sys.argv else None
-    out = os.path.join(HERE, "JeraLab - Manual de uso.pdf")
+    out = os.path.join(HERE, "JeraMath - Manual de uso.pdf")
     left = build(runner, out)
     print(out, "| names outside the tables:", left)

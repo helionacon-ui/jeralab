@@ -227,7 +227,7 @@ impl App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new("JeraLab").strong().color(Color32::WHITE));
+                    ui.label(RichText::new("JeraMath").strong().color(Color32::WHITE));
                     let (mark, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
                     icons::paint(ui.painter(), Icon::Jera, mark, Some(Color32::WHITE));
                 });

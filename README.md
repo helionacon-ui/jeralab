@@ -1,4 +1,4 @@
-# JeraLab
+# JeraMath
 
 Diagramas de bloques, simulación y scripts de matrices **en Android** (probado para Galaxy A54 y
 Galaxy Tab S9 FE), escrito en Rust con egui. No necesita conexión ni permisos.
@@ -33,7 +33,7 @@ Escribe `help` en la consola para ver las más de 400 funciones.
 
 ## Scripts hechos en el ordenador
 
-Copia el `.m` a `Documentos/JeraLab` de la tablet o el móvil (por cable USB, o con la app de archivos) y aparece en «Carpeta actual». Se leen los
+Copia el `.m` a `Android/data/io.github.helionacon.jeralab/files/JeraMath/scripts` de la tablet o el móvil (por cable USB, o con la app de archivos) y aparece en «Carpeta actual». Se leen los
 archivos guardados en UTF-8 o en la codificación antigua de Windows, con sus saltos de línea, y un script puede llamar a funciones guardadas en
 otros `.m` de la misma carpeta. En Ejemplos → Sistemas robotizados hay doce programas completos de la asignatura (cinemática directa e inversa,
 jacobiana simbólica, cadenas de transformaciones, interpoladores y trayectorias), que piden sus datos al ejecutarse; uno, `dibujo_pos`, trae
@@ -47,14 +47,14 @@ seleccionadas con el botón «% Comentar», el menú del botón derecho o Ctrl+R
 
 Cada cambio en `main` publica el APK en la pre-release
 [«ultima»](../../releases/tag/ultima). En el móvil o la tableta descarga
-`jeralab-…-android-aarch64.apk` y ábrelo (Android pedirá permitir instalar desde el navegador
+`jeramath-…-android-aarch64.apk` y ábrelo (Android pedirá permitir instalar desde el navegador
 o el gestor de archivos).
 
 Si el repositorio tiene los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`, el
 APK se firma siempre con la misma clave y cada versión se instala encima de la anterior; sin
 ellos se firma con una clave de depuración nueva y hay que desinstalar antes.
 
-Los archivos se guardan en `Android/data/io.github.helionacon.jeralab/files/`
+Los archivos se guardan en `Android/data/io.github.helionacon.jeralab/files/JeraMath/` (sin ningún permiso)
 (`diagramas/*.ocd.json`, `scripts/*.m`, `exportados/*.csv`); desde el PC por USB se pueden copiar
 ahí scripts `.m`.
 
@@ -63,7 +63,7 @@ ahí scripts `.m`.
 - Simbólico con letras: funciona en `laplace`, `ilaplace`, `ztrans`, `solve` (grados 1 y 2), `int`, `coeffs` y `collect` para las formas de las tablas; no en `dsolve`, `iztrans`, `fourier` ni `partfrac`, y los resultados no siempre salen simplificados.
 - Linealizar un modelo de bloques (`linmod`).
 - Abrir modelos de otros programas de diagramas de bloques y archivos `.mat` binarios: el formato de los modelos es propio (JSON).
-- Elegir archivos con el selector de Android: se usa la carpeta `Documentos/JeraLab`.
+- Los archivos (scripts, modelos, resultados) viven en `Android/data/io.github.helionacon.jeralab/files/JeraMath`; se llegan por USB y, en Samsung, desde «Mis archivos».
 
 - Herramientas interactivas (`sisotool`, `pidTuner`, pinchar en `rlocfind`), dinámica de robots, arrays de 3 dimensiones, curvas de nivel y guardar figuras en archivo.
 
@@ -87,4 +87,4 @@ de GNU Octave ni de ningún otro programa. Licencia MIT o Apache-2.0.
 
 ## Manual
 
-El manual de uso, con la referencia de funciones y los ejemplos por asignatura, está en [docs/manual/JeraLab - Manual de uso.pdf](docs/manual/JeraLab%20-%20Manual%20de%20uso.pdf). Se genera con `python3 docs/manual/make_manual.py`.
+El manual de uso, con la referencia de funciones y los ejemplos por asignatura, está en [docs/manual/JeraMath - Manual de uso.pdf](docs/manual/JeraMath%20-%20Manual%20de%20uso.pdf). Se genera con `python3 docs/manual/make_manual.py`.

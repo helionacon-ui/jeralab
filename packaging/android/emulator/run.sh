@@ -15,8 +15,7 @@ steps="packaging/android/emulator/$profile.steps"
 
 apk=$(ls dist/*x86_64.apk | head -1)
 adb install -r "$apk" || exit 1
-# The scripts folder is Documents/JeraLab, which needs the all-files access.
-adb shell appops set --uid "$pkg" MANAGE_EXTERNAL_STORAGE allow
+# Files go to the app's own folder (Android/data/<pkg>/files/JeraMath): no permission needed.
 adb shell settings put system accelerometer_rotation 0
 adb logcat -c
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null
@@ -72,9 +71,9 @@ done 3< "$steps"
   echo "android: $(adb shell getprop ro.build.version.release)"
   echo "keyboard: $(adb shell settings get secure default_input_method)"
   if adb shell pidof "$pkg" >/dev/null; then echo "app: running"; else echo "app: NOT RUNNING"; fi
-  echo "documents:"
-  adb shell ls -la /sdcard/Documents/JeraLab 2>&1 | head -20
+  echo "files:"
+  adb shell ls -la "/sdcard/Android/data/$pkg/files/JeraMath" 2>&1 | head -20
 } > "$out/summary.txt"
-adb logcat -d -v brief | grep -iE "jeralab|RustStdoutStderr|panicked|FATAL|AndroidRuntime|DEBUG   " | tail -300 > "$out/log.txt"
+adb logcat -d -v brief | grep -iE "jeramath|jeralab|RustStdoutStderr|panicked|FATAL|AndroidRuntime|DEBUG   " | tail -300 > "$out/log.txt"
 cat "$out/summary.txt"
 adb shell pidof "$pkg" >/dev/null

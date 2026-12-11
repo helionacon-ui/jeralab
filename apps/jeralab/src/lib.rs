@@ -34,9 +34,9 @@ use canvas::Canvas;
 use files::{Folder, Store};
 use plots::{PlotId, PlotSettings};
 
-pub const APP_ID: &str = "JeraLab";
+pub const APP_ID: &str = "JeraMath";
 /// The manual, bundled so «Guardar manual (PDF)» can drop it in the files folder.
-pub const MANUAL_PDF: &[u8] = include_bytes!("../../../docs/manual/JeraLab - Manual de uso.pdf");
+pub const MANUAL_PDF: &[u8] = include_bytes!("../../../docs/manual/JeraMath - Manual de uso.pdf");
 /// Shown in Ayuda so it's clear which build is installed. Set at build time by packaging; without
 /// it (a local run) it reads "local".
 pub const BUILD: &str = match option_env!("JERALAB_BUILD") {
@@ -342,7 +342,7 @@ impl App {
 
     /// Writes the bundled manual PDF to the files folder so the user can open it.
     pub(crate) fn save_manual(&mut self) {
-        match self.store.write_bytes("JeraLab - Manual de uso", "pdf", MANUAL_PDF) {
+        match self.store.write_bytes("JeraMath - Manual de uso", "pdf", MANUAL_PDF) {
             Ok(p) => {
                 let shown = self.store.display(&p);
                 self.say(format!("Manual guardado: {shown} (ábrelo con tu lector de PDF)"), false);
@@ -934,7 +934,7 @@ impl App {
                 Dialog::Help => {
                     let pal = theme::palette(false);
                     ui.heading("Ayuda");
-                    ui.label(egui::RichText::new(format!("JeraLab {} · build {}", env!("CARGO_PKG_VERSION"), BUILD)).small().color(pal.text_dim));
+                    ui.label(egui::RichText::new(format!("JeraMath {} · build {}", env!("CARGO_PKG_VERSION"), BUILD)).small().color(pal.text_dim));
                     // Ask about a command, like MATLAB's help: type a name, see how it is used.
                     ui.add_space(4.0);
                     ui.label(egui::RichText::new("Pregunta por un comando (como «help» en MATLAB):").strong());
@@ -1174,7 +1174,7 @@ Cada figura y cada osciloscopio tiene su ventana. En «Ajustes» puedes cambiar 
 
 FUNCIONES
 help en la ventana de comandos lista todas: tf, zpk, ss, c2d, feedback, step, lsim, bode, margin, nyquist, rlocus, pzmap, place, lqr, laplace, ztrans, ode45, eig, roots, plot, subplot…
-En «Ayuda» hay un buscador: escribe un comando (como help en MATLAB) y te dice cómo se usa. El botón «Guardar manual (PDF)» deja el manual completo en Documentos/JeraLab (exportados) para abrirlo con tu lector de PDF.
+En «Ayuda» hay un buscador: escribe un comando (como help en MATLAB) y te dice cómo se usa. El botón «Guardar manual (PDF)» deja el manual completo en la carpeta JeraMath (exportados) para abrirlo con tu lector de PDF.
 
 ARCHIVOS
 Los scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en la carpeta de la app: Android/data/io.github.helionacon.jeralab/files/JeraMath (subcarpetas scripts, diagramas y exportados). En Samsung la ves en «Mis archivos» y desde el PC por USB; ahí puedes copiar un .m hecho en otro sitio y abrirlo en la app. save, load y csvread usan esa misma carpeta.";
@@ -1302,7 +1302,7 @@ mod android {
     #[allow(unsafe_code)]
     #[unsafe(no_mangle)]
     fn android_main(app: AndroidApp) {
-        android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("JeraLab"));
+        android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("JeraMath"));
         // The app's own external storage (no permission needed, which is what Google Play allows):
         // <storage>/Android/data/<package>/files, reachable over USB and, on Samsung, from «Mis
         // archivos». The files go in a JeraMath folder inside it.
@@ -1313,7 +1313,7 @@ mod android {
         let result =
             eframe::run_native(super::APP_ID, options, Box::new(move |cc| Ok(Box::new(super::App::with_store(cc, Box::new(Activity(app)), store)))));
         if let Err(e) = result {
-            log::error!("JeraLab stopped: {e}");
+            log::error!("JeraMath stopped: {e}");
         }
     }
 }

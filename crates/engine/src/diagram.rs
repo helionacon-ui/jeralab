@@ -318,7 +318,7 @@ impl Diagram {
     }
 
     pub fn from_json(s: &str) -> Result<Self, String> {
-        let mut d: Diagram = serde_json::from_str(s).map_err(|e| format!("not an JeraLab diagram: {e}"))?;
+        let mut d: Diagram = serde_json::from_str(s).map_err(|e| format!("not a JeraMath diagram: {e}"))?;
         // Files from an older version may lack parameters added since: fill the defaults.
         for b in &mut d.blocks {
             let defs = b.kind.params();

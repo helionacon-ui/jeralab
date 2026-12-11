@@ -17,7 +17,7 @@ fn main() -> eframe::Result<()> {
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share/jeralab")))
         .unwrap_or_else(|| std::path::PathBuf::from("jeralab-data"));
     let options =
-        eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(size).with_title("JeraLab"), ..Default::default() };
+        eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(size).with_title("JeraMath"), ..Default::default() };
     eframe::run_native(
         jeralab::APP_ID,
         options,
