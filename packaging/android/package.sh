@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds JeraLab for Android into dist/:
-#   jeralab-<version>-android-aarch64.apk   (Galaxy A54, Galaxy Tab S9 FE, other ARM64)
-#   jeralab-<version>-android-x86_64.apk    (the emulator)
+#   jeralab-<version>-<build>-android-aarch64.apk   (Galaxy A54, Galaxy Tab S9 FE, other ARM64)
+#   jeralab-<version>-<build>-android-x86_64.apk    (the emulator)
+# <build> is bNN-<commit> on CI (NN = the run number) or local-<commit>, so every build has its
+# own file name and the app shows the same label in Ayuda.
 #
 # Needs: the Android SDK (ANDROID_HOME) with an NDK (ANDROID_NDK_HOME), Rust's
 # aarch64-linux-android and x86_64-linux-android targets, cargo-ndk, Gradle 8.9+ and ImageMagick.
@@ -10,10 +12,16 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 here="$root/packaging/android"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)"
+# A label unique to this build: the CI run number (or «local») and the short commit.
+run="${GITHUB_RUN_NUMBER:+b$GITHUB_RUN_NUMBER}"
+sha="$(git -C "$root" rev-parse --short=7 HEAD 2>/dev/null || true)"
+build="${run:-local}${sha:+-$sha}"
+export JERALAB_BUILD="$build"
+label="$version-$build"
 dist="$root/dist"
 profile="${PROFILE:-release}"
 
-echo "JeraLab $version for Android ($profile)"
+echo "JeraLab $version ($build) for Android ($profile)"
 
 # 1. The Rust library, for each processor, straight into the APK's jniLibs.
 rm -rf "$here/app/src/main/jniLibs"
@@ -52,6 +60,6 @@ kind="$([[ "$profile" == "release" ]] && echo release || echo debug)"
 for pair in arm64-v8a:aarch64 x86_64:x86_64; do
     abi="${pair%%:*}"; arch="${pair##*:}"
     apk="$(ls "$here/app/build/outputs/apk/$kind/"*"$abi"*.apk | head -1)"
-    cp "$apk" "$dist/jeralab-$version-android-$arch.apk"
+    cp "$apk" "$dist/jeralab-$label-android-$arch.apk"
 done
 (cd "$dist" && sha256sum jeralab-*-android-*.apk | tee SHA256SUMS-android.txt)

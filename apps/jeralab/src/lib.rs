@@ -33,6 +33,12 @@ use files::{Folder, Store};
 use plots::{PlotId, PlotSettings};
 
 pub const APP_ID: &str = "JeraLab";
+/// Shown in Ayuda so it's clear which build is installed. Set at build time by packaging; without
+/// it (a local run) it reads "local".
+pub const BUILD: &str = match option_env!("JERALAB_BUILD") {
+    Some(b) => b,
+    None => "local",
+};
 const SAVE_KEY: &str = "jeralab";
 
 /// What the shell can ask of the platform: on Android the activity, on the desktop nothing.
@@ -708,7 +714,12 @@ impl App {
                 }
                 Dialog::Help => {
                     ui.heading("Ayuda");
-                    egui::ScrollArea::vertical().max_height(440.0).show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!("JeraLab {} · build {}", env!("CARGO_PKG_VERSION"), BUILD))
+                            .small()
+                            .color(theme::palette(false).text_dim),
+                    );
+                    egui::ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
                         ui.label(HELP);
                     });
                     ui.horizontal(|ui| {

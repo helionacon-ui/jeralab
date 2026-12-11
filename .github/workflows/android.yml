@@ -157,7 +157,7 @@ jobs:
           gh release delete ultima --yes --cleanup-tag || true
           gh release create ultima dist/*.apk dist/SHA256SUMS-android.txt --prerelease \
             --target "$GITHUB_SHA" --title "JeraLab (última compilación)" \
-            --notes "APK compilado automáticamente desde ${GITHUB_SHA::7}. En el Galaxy A54 o la Tab S9 FE descarga el archivo **-android-aarch64.apk**."
+            --notes "APK compilado automáticamente desde ${GITHUB_SHA::7} (build b${GITHUB_RUN_NUMBER}). En el Galaxy A54 o la Tab S9 FE descarga el archivo que acaba en **-android-aarch64.apk**; el nombre lleva la versión y el número de build, que coincide con el que muestra la app en Ayuda."
       - name: Release for a tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
