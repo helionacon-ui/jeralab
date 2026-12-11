@@ -1649,19 +1649,27 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             let e = sym_arg(args, 0, f)?;
             let t = var_arg(args, 1).or_else(|| default_var(&e, &["t"])).unwrap_or_else(|| "t".into());
             let s = var_arg(args, 2).unwrap_or_else(|| if t == "s" { "z".into() } else { "s".into() });
-            Ok(vec![symv(laplace(&e, &t, &s)?)])
+            Ok(vec![symv(
+                laplace(&e, &t, &s)
+                    .or_else(|first| laplace_letters(&e, &t, &s).map_err(|second| if has_letters(&e, &t) { second } else { first }))?,
+            )])
         }
         "ilaplace" => {
             let e = sym_arg(args, 0, f)?;
             let s = var_arg(args, 1).or_else(|| default_var(&e, &["s"])).unwrap_or_else(|| "s".into());
             let t = var_arg(args, 2).unwrap_or_else(|| if s == "t" { "x".into() } else { "t".into() });
-            Ok(vec![symv(ilaplace(&e, &s, &t)?)])
+            Ok(vec![symv(
+                ilaplace(&e, &s, &t)
+                    .or_else(|first| ilaplace_letters(&e, &s, &t).map_err(|second| if has_letters(&e, &s) { second } else { first }))?,
+            )])
         }
         "ztrans" => {
             let e = sym_arg(args, 0, f)?;
             let k = var_arg(args, 1).or_else(|| default_var(&e, &["n", "k"])).unwrap_or_else(|| "n".into());
             let z = var_arg(args, 2).unwrap_or_else(|| "z".into());
-            Ok(vec![symv(ztrans(&e, &k, &z)?)])
+            Ok(vec![symv(
+                ztrans(&e, &k, &z).or_else(|first| ztrans_letters(&e, &k, &z).map_err(|second| if has_letters(&e, &k) { second } else { first }))?,
+            )])
         }
         "iztrans" => {
             let e = sym_arg(args, 0, f)?;
@@ -1695,7 +1703,7 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
                 _ => (var_arg(args, 1), Some((sym_arg(args, 2, f)?, sym_arg(args, 3, f)?))),
             };
             let v = v.ok_or("int: the expression has no variable")?;
-            let anti = integrate(&e, &v)?;
+            let anti = integrate(&e, &v).or_else(|first| int_letters(&e, &v).map_err(|_| first))?;
             match bounds {
                 None => Ok(vec![symv(anti)]),
                 Some((a, bb)) => {
@@ -1736,7 +1744,15 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             let v = var_arg(args, 1).or_else(|| default_var(&e, &["s", "z", "x"])).ok_or("collect: no variable")?;
             match to_rational(&e, &v) {
                 Some((n, d)) => Ok(vec![symv(rational_ex(&n, &d, &v))]),
-                None => Ok(vec![symv(expand(&e))]),
+                None => match poly_coeffs(&e, &v, 12) {
+                    Some(cs) => {
+                        let x = Ex::Var(v.clone());
+                        Ok(vec![symv(
+                            cs.iter().enumerate().rev().fold(Ex::Num(0.0), |acc, (k, c)| add(acc, mul(c.clone(), pow(x.clone(), Ex::Num(k as f64))))),
+                        )])
+                    }
+                    None => Ok(vec![symv(expand(&e))]),
+                },
             }
         }
         "partfrac" => {
@@ -1781,7 +1797,9 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
                 other => other,
             };
             let v = var_arg(args, 1).or_else(|| default_var(&e, &["x", "s", "z", "t"])).ok_or("solve: no variable")?;
-            let (n, _) = to_rational(&e, &v).ok_or("solve: only polynomial or rational equations with numeric coefficients are supported")?;
+            let Some((n, _)) = to_rational(&e, &v) else {
+                return Ok(vec![symv(solve_letters(&e, &v)?)]);
+            };
             let r = roots_c(&trim(&n));
             if r.iter().all(|z| z.im == 0.0) && nout <= 1 && r.len() == 1 {
                 return Ok(vec![symv(Ex::Num(clean_num(r[0].re)))]);
@@ -1846,7 +1864,11 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
         "coeffs" => {
             let e = sym_arg(args, 0, f)?;
             let v = default_var(&e, &["x", "s", "z"]).ok_or("coeffs: no variable")?;
-            let (n, d) = to_rational(&e, &v).ok_or("coeffs: not a polynomial")?;
+            let Some((n, d)) = to_rational(&e, &v) else {
+                let v = var_arg(args, 1).unwrap_or(v);
+                let cs: Vec<Ex> = poly_coeffs(&e, &v, 12).ok_or("coeffs: not a polynomial")?.into_iter().filter(|c| !is_zero(c)).collect();
+                return Ok(vec![symv(mat_new(1, cs.len(), cs))]);
+            };
             let d = trim(&d);
             let mut p = pscale(&trim(&n), 1.0 / d[0]);
             p.reverse(); // lowest power first, as returned
@@ -2390,4 +2412,409 @@ fn extra(it: &mut Interp, name: &str, args: &[Value]) -> Option<R<Vec<Value>>> {
         _ => return None,
     };
     Some(out.map(|e| vec![symv(e)]))
+}
+
+// ----- letters as coefficients -----
+//
+// The transforms and solvers above work with numeric coefficients. These take over when a
+// coefficient is a symbol (`laplace(exp(-a*t))`, `solve(a*x + b, x)`): they read the expression's
+// shape and use the table formulas, with the symbols carried along.
+
+/// Whether the expression has symbols besides `v` (the mathematical constants aside).
+fn has_letters(e: &Ex, v: &str) -> bool {
+    let mut vs = Vec::new();
+    vars_of(e, &mut vs);
+    vs.iter().any(|x| x != v && x != "pi" && x != "1i")
+}
+
+fn free_of(e: &Ex, v: &str) -> bool {
+    let mut vs = Vec::new();
+    vars_of(e, &mut vs);
+    !vs.iter().any(|x| x == v)
+}
+
+/// The value of `e` with every symbol at a fixed, unremarkable number (the k-th such set), and
+/// `v` at `at`.
+fn probe(e: &Ex, v: &str, at: f64, k: usize) -> Option<f64> {
+    let mut vs = Vec::new();
+    vars_of(e, &mut vs);
+    let mut m = BTreeMap::new();
+    for name in &vs {
+        // The same number for a symbol wherever it appears.
+        let h = name.bytes().fold(7u32, |acc, b| acc.wrapping_mul(31).wrapping_add(u32::from(b)));
+        m.insert(name.clone(), 0.61 + 0.37 * f64::from(h % 17) / 17.0 + 0.23 * k as f64);
+    }
+    m.insert("pi".to_string(), std::f64::consts::PI);
+    m.insert(v.to_string(), at);
+    eval_num(e, &m)
+}
+
+fn is_zero(e: &Ex) -> bool {
+    matches!(e, Ex::Num(v) if *v == 0.0) || (0..2).all(|k| probe(e, "\u{1}", 0.0, k).is_some_and(|v| v.abs() < 1e-10))
+}
+
+/// The coefficients of `e` as a polynomial in `v`, lowest power first, when it is one of degree
+/// `max` or less; the coefficients may hold other symbols.
+fn poly_coeffs(e: &Ex, v: &str, max: usize) -> Option<Vec<Ex>> {
+    // Only sums, products and whole powers of `v`: a series that happens to fit is not one.
+    fn shaped(e: &Ex, v: &str) -> bool {
+        if free_of(e, v) {
+            return true;
+        }
+        match e {
+            Ex::Var(_) => true,
+            Ex::Add(a) | Ex::Mul(a) => a.iter().all(|x| shaped(x, v)),
+            Ex::Pow(b, x) => matches!(**x, Ex::Num(p) if p >= 0.0 && p.fract() == 0.0) && shaped(b, v),
+            _ => false,
+        }
+    }
+    if !shaped(e, v) {
+        return None;
+    }
+    let e = expand(e);
+    let mut d = e.clone();
+    let mut cs = Vec::new();
+    let mut fact = 1.0;
+    for k in 0..=max {
+        if k > 0 {
+            d = diff(&d, v);
+            fact *= k as f64;
+        }
+        let c = simplify_light(mul(Ex::Num(1.0 / fact), subst(&d, v, &Ex::Num(0.0))));
+        if !free_of(&c, v) {
+            return None;
+        }
+        cs.push(if is_zero(&c) { Ex::Num(0.0) } else { c });
+        // Is the polynomial so far the whole expression?
+        let whole = (0..2).all(|trial| {
+            [0.83, -1.37].iter().all(|x| {
+                let sum = cs.iter().enumerate().try_fold(0.0, |acc, (j, cj)| probe(cj, v, *x, trial).map(|cv| acc + cv * x.powi(j as i32)));
+                match (probe(&e, v, *x, trial), sum) {
+                    (Some(a), Some(b)) => (a - b).abs() < 1e-8 * (1.0 + a.abs()),
+                    _ => false,
+                }
+            })
+        });
+        if whole {
+            while cs.len() > 1 && matches!(cs.last(), Some(Ex::Num(z)) if *z == 0.0) {
+                cs.pop();
+            }
+            return Some(cs);
+        }
+    }
+    None
+}
+
+/// For `arg` = k·t + c with k and c free of t: (k, c).
+fn rate_in(arg: &Ex, t: &str) -> Option<(Ex, Ex)> {
+    let k = simplify_light(diff(arg, t));
+    if !free_of(&k, t) {
+        return None;
+    }
+    let c = simplify_light(subst(arg, t, &Ex::Num(0.0)));
+    Some((k, if is_zero(&c) { Ex::Num(0.0) } else { c }))
+}
+
+fn terms_of(e: &Ex) -> Vec<Ex> {
+    match e {
+        Ex::Add(v) => v.clone(),
+        other => vec![other.clone()],
+    }
+}
+
+fn factors_of(e: &Ex) -> Vec<Ex> {
+    match e {
+        Ex::Mul(v) => v.clone(),
+        other => vec![other.clone()],
+    }
+}
+
+fn sq(e: Ex) -> Ex {
+    pow(e, Ex::Num(2.0))
+}
+
+/// What a term of a signal is made of: coefficient · t^n · exp(rate·t) · sin or cos(w·t).
+struct Shape {
+    coef: Ex,
+    power: usize,
+    rate: Ex,
+    trig: Option<(bool, Ex)>,
+}
+
+fn shape_of(term: &Ex, t: &str, what: &str) -> R<Shape> {
+    let mut sh = Shape { coef: Ex::Num(1.0), power: 0, rate: Ex::Num(0.0), trig: None };
+    let unsupported =
+        || format!("{what}: with letters as coefficients, only sums of c*{t}^n*exp(a*{t}), also times sin(w*{t}) or cos(w*{t}), are in the table");
+    for f in factors_of(term) {
+        if free_of(&f, t) {
+            sh.coef = mul(sh.coef, f);
+            continue;
+        }
+        match &f {
+            Ex::Var(_) => sh.power += 1,
+            Ex::Pow(b, x) if matches!(&**b, Ex::Var(n) if n == t) && matches!(**x, Ex::Num(p) if p >= 1.0 && p.fract() == 0.0 && p <= 12.0) => {
+                if let Ex::Num(p) = **x {
+                    sh.power += p as usize;
+                }
+            }
+            Ex::Pow(b, x) if free_of(b, t) => {
+                // base^(r·t) = exp(r·log(base)·t)
+                let (r, c) = rate_in(x, t).ok_or_else(unsupported)?;
+                sh.rate = add(sh.rate, mul(r, func("log", (**b).clone())));
+                sh.coef = mul(sh.coef, pow((**b).clone(), c));
+            }
+            Ex::Fn(n, a) if n == "exp" && a.len() == 1 => {
+                let (k, c) = rate_in(&a[0], t).ok_or_else(unsupported)?;
+                sh.rate = add(sh.rate, k);
+                if !is_zero(&c) {
+                    sh.coef = mul(sh.coef, func("exp", c));
+                }
+            }
+            Ex::Fn(n, a) if (n == "sin" || n == "cos") && a.len() == 1 && sh.trig.is_none() => {
+                let (w, c) = rate_in(&a[0], t).ok_or_else(unsupported)?;
+                if !is_zero(&c) {
+                    return Err(unsupported());
+                }
+                sh.trig = Some((n == "sin", w));
+            }
+            Ex::Fn(n, a) if n == "heaviside" && matches!(a.as_slice(), [Ex::Var(x)] if x == t) => {}
+            _ => return Err(unsupported()),
+        }
+    }
+    Ok(sh)
+}
+
+fn factorial(n: usize) -> f64 {
+    (1..=n).map(|k| k as f64).product()
+}
+
+fn laplace_letters(e: &Ex, t: &str, s: &str) -> R<Ex> {
+    let mut out = Ex::Num(0.0);
+    for term in terms_of(&expand(e)) {
+        let sh = shape_of(&term, t, "laplace")?;
+        let shifted = add(Ex::Var(s.into()), neg(sh.rate.clone()));
+        let image = match (&sh.trig, sh.power) {
+            (None, n) => div(Ex::Num(factorial(n)), pow(shifted, Ex::Num(n as f64 + 1.0))),
+            (Some((true, w)), 0) => div(w.clone(), add(sq(shifted), sq(w.clone()))),
+            (Some((false, w)), 0) => div(shifted.clone(), add(sq(shifted), sq(w.clone()))),
+            (Some((true, w)), 1) => div(mul(Ex::Num(2.0), mul(w.clone(), shifted.clone())), sq(add(sq(shifted), sq(w.clone())))),
+            (Some((false, w)), 1) => div(add(sq(shifted.clone()), neg(sq(w.clone()))), sq(add(sq(shifted), sq(w.clone())))),
+            _ => return Err(format!("laplace: {t}^n times a sine or cosine with letters is only in the table for n = 0 and 1")),
+        };
+        out = add(out, mul(sh.coef, image));
+    }
+    Ok(out)
+}
+
+fn ztrans_letters(e: &Ex, n: &str, z: &str) -> R<Ex> {
+    let zv = || Ex::Var(z.to_string());
+    let mut out = Ex::Num(0.0);
+    for term in terms_of(&expand(e)) {
+        let sh = shape_of(&term, n, "ztrans")?;
+        // The base of the geometric part: exp(rate).
+        let a = match &sh.rate {
+            Ex::Num(v) if *v == 0.0 => Ex::Num(1.0),
+            Ex::Mul(parts) if parts.len() == 2 && matches!(&parts[1], Ex::Fn(l, _) if l == "log") => match (&parts[0], &parts[1]) {
+                (Ex::Num(r), Ex::Fn(_, b)) if *r == 1.0 => b[0].clone(),
+                (r, Ex::Fn(_, b)) => pow(b[0].clone(), r.clone()),
+                _ => func("exp", sh.rate.clone()),
+            },
+            Ex::Fn(l, b) if l == "log" => b[0].clone(),
+            other => func("exp", other.clone()),
+        };
+        let gap = add(zv(), neg(a.clone()));
+        let image = match (&sh.trig, sh.power) {
+            (None, 0) => div(zv(), gap),
+            (None, 1) => div(mul(a.clone(), zv()), sq(gap)),
+            (None, 2) => div(mul(mul(a.clone(), zv()), add(zv(), a.clone())), pow(gap, Ex::Num(3.0))),
+            (Some((sine, w)), 0) => {
+                let den = add(add(sq(zv()), neg(mul(Ex::Num(2.0), mul(a.clone(), mul(zv(), func("cos", w.clone())))))), sq(a.clone()));
+                if *sine {
+                    div(mul(a.clone(), mul(zv(), func("sin", w.clone()))), den)
+                } else {
+                    div(mul(zv(), add(zv(), neg(mul(a.clone(), func("cos", w.clone()))))), den)
+                }
+            }
+            _ => return Err(format!("ztrans: with letters, only a^{n}, {n}*a^{n}, {n}^2*a^{n} and a^{n} times sin or cos are in the table")),
+        };
+        out = add(out, mul(sh.coef, image));
+    }
+    Ok(out)
+}
+
+/// The value of a polynomial with these coefficients (lowest first) at `x`.
+fn poly_at(cs: &[Ex], x: &Ex) -> Ex {
+    cs.iter().rev().fold(Ex::Num(0.0), |acc, c| add(mul(acc, x.clone()), c.clone()))
+}
+
+fn sqrt_of(e: Ex) -> Ex {
+    match &e {
+        Ex::Pow(b, x) if matches!(**x, Ex::Num(p) if p == 2.0) => (**b).clone(),
+        Ex::Num(v) if *v >= 0.0 => Ex::Num(clean_num(v.sqrt())),
+        _ => func("sqrt", e),
+    }
+}
+
+/// exp(−σt)·[n1/a·cos(ωt) + (n0 − n1σ)/(aω)·sin(ωt)] for (n1 s + n0)/(a s² + b s + c).
+fn quadratic_inverse(n1: &Ex, n0: &Ex, q: &[Ex], t: &str) -> Ex {
+    let (c, b, a) = (q[0].clone(), q[1].clone(), q[2].clone());
+    let tv = Ex::Var(t.to_string());
+    let sigma = simplify_light(div(b, mul(Ex::Num(2.0), a.clone())));
+    let w2 = simplify_light(add(div(c, a.clone()), neg(sq(sigma.clone()))));
+    let w = sqrt_of(w2);
+    let cos_part = mul(div(n1.clone(), a.clone()), func("cos", mul(w.clone(), tv.clone())));
+    let sin_gain = div(add(n0.clone(), neg(mul(n1.clone(), sigma.clone()))), mul(a, w.clone()));
+    let sin_part = mul(sin_gain, func("sin", mul(w, tv.clone())));
+    let wave = add(if is_zero(n1) { Ex::Num(0.0) } else { cos_part }, sin_part);
+    if is_zero(&sigma) { wave } else { mul(func("exp", neg(mul(sigma, tv))), wave) }
+}
+
+fn ilaplace_letters(e: &Ex, s: &str, t: &str) -> R<Ex> {
+    let unsupported = "ilaplace: with letters as coefficients, the denominator may have distinct factors of degree 1 and one of degree 2, or one factor of degree 1 repeated";
+    let tv = || Ex::Var(t.to_string());
+    let mut out = Ex::Num(0.0);
+    for term in terms_of(e) {
+        // A term with numbers only goes the usual way.
+        if let Ok(done) = ilaplace(&term, s, t) {
+            out = add(out, done);
+            continue;
+        }
+        let mut top = Ex::Num(1.0);
+        let mut scale = Ex::Num(1.0);
+        let mut den: Vec<(Vec<Ex>, usize)> = Vec::new();
+        let mut pending = factors_of(&term);
+        while let Some(f) = pending.pop() {
+            match &f {
+                Ex::Pow(b, x) if matches!(**x, Ex::Num(p) if p < 0.0 && p.fract() == 0.0) && !free_of(b, s) => {
+                    let Ex::Num(p) = **x else { continue };
+                    if let Ex::Mul(inner) = &**b {
+                        pending.extend(inner.iter().map(|g| pow(g.clone(), Ex::Num(p))));
+                        continue;
+                    }
+                    let cs = poly_coeffs(b, s, 2).ok_or(unsupported)?;
+                    den.push((cs, (-p) as usize));
+                }
+                _ if free_of(&f, s) => scale = mul(scale, f),
+                _ => top = mul(top, f),
+            }
+        }
+        let degree: usize = den.iter().map(|(cs, m)| (cs.len() - 1) * m).sum();
+        if degree == 0 {
+            return Err("ilaplace: the expression has no denominator in the variable".into());
+        }
+        let n = poly_coeffs(&top, s, degree.saturating_sub(1))
+            .ok_or("ilaplace: the numerator must be a polynomial of lower degree than the denominator")?;
+        let linear: Vec<&(Vec<Ex>, usize)> = den.iter().filter(|(cs, _)| cs.len() == 2).collect();
+        let quadratic: Vec<&(Vec<Ex>, usize)> = den.iter().filter(|(cs, _)| cs.len() == 3).collect();
+        let root = |cs: &[Ex]| simplify_light(neg(div(cs[0].clone(), cs[1].clone())));
+        let piece = if den.len() == 1 && linear.len() == 1 && linear[0].1 > 1 {
+            // c/(α s + β)^m
+            let (cs, m) = linear[0];
+            if n.len() != 1 {
+                return Err(unsupported.into());
+            }
+            let gain = div(n[0].clone(), mul(pow(cs[1].clone(), Ex::Num(*m as f64)), Ex::Num(factorial(m - 1))));
+            mul(gain, mul(pow(tv(), Ex::Num(*m as f64 - 1.0)), func("exp", mul(root(cs), tv()))))
+        } else if den.iter().all(|(_, m)| *m == 1) && quadratic.len() <= 1 && (quadratic.is_empty() || linear.len() <= 1) {
+            let mut sum = Ex::Num(0.0);
+            let mut residues = Vec::new();
+            for (i, (cs, _)) in linear.iter().enumerate() {
+                let p = root(cs);
+                let mut below = cs[1].clone();
+                for (j, (other, _)) in linear.iter().enumerate() {
+                    if j != i {
+                        below = mul(below, poly_at(other, &p));
+                    }
+                }
+                if let Some((q, _)) = quadratic.first() {
+                    below = mul(below, poly_at(q, &p));
+                }
+                if is_zero(&below) {
+                    return Err("ilaplace: two factors of the denominator share a root".into());
+                }
+                let res = simplify_light(div(poly_at(&n, &p), below));
+                let mode = if is_zero(&p) { Ex::Num(1.0) } else { func("exp", mul(p.clone(), tv())) };
+                sum = add(sum, mul(res.clone(), mode));
+                residues.push((res, p, cs[1].clone()));
+            }
+            if let Some((q, _)) = quadratic.first() {
+                let at = |k: usize| n.get(k).cloned().unwrap_or(Ex::Num(0.0));
+                let (n1, n0) = match residues.first() {
+                    None => (at(1), at(0)),
+                    Some((res, p, alpha)) => {
+                        // N/α − A·Q = (B s + C)(s − p)
+                        let m = |k: usize| add(div(at(k), alpha.clone()), neg(mul(res.clone(), q[k].clone())));
+                        let b = simplify_light(m(2));
+                        let c = simplify_light(add(m(1), mul(p.clone(), b.clone())));
+                        (b, c)
+                    }
+                };
+                sum = add(sum, quadratic_inverse(&n1, &n0, q, t));
+            }
+            sum
+        } else {
+            return Err(unsupported.into());
+        };
+        out = add(out, mul(scale, piece));
+    }
+    Ok(out)
+}
+
+fn solve_letters(e: &Ex, v: &str) -> R<Ex> {
+    let cs = poly_coeffs(e, v, 2).ok_or("solve: with letters as coefficients, only equations of degree 1 and 2 in the unknown are solved")?;
+    match cs.as_slice() {
+        [c0, c1] => Ok(simplify_light(neg(div(c0.clone(), c1.clone())))),
+        [c, b, a] => {
+            let disc = func("sqrt", add(sq(b.clone()), neg(mul(Ex::Num(4.0), mul(a.clone(), c.clone())))));
+            let two_a = mul(Ex::Num(2.0), a.clone());
+            let r1 = div(add(neg(b.clone()), neg(disc.clone())), two_a.clone());
+            let r2 = div(add(neg(b.clone()), disc), two_a);
+            Ok(mat_new(2, 1, vec![r1, r2]))
+        }
+        _ => Err("solve: the equation doesn't hold the unknown".into()),
+    }
+}
+
+fn int_letters(e: &Ex, v: &str) -> R<Ex> {
+    let x = || Ex::Var(v.to_string());
+    if let Some(cs) = poly_coeffs(e, v, 12) {
+        return Ok(cs
+            .iter()
+            .enumerate()
+            .fold(Ex::Num(0.0), |acc, (k, c)| add(acc, mul(div(c.clone(), Ex::Num(k as f64 + 1.0)), pow(x(), Ex::Num(k as f64 + 1.0))))));
+    }
+    // c/(a x + b)  →  c/a · log(a x + b); c·exp(k x) → c/k·exp(k x)
+    let mut coef = Ex::Num(1.0);
+    let mut rest = Vec::new();
+    for f in factors_of(e) {
+        if free_of(&f, v) { coef = mul(coef, f) } else { rest.push(f) }
+    }
+    if let [one] = rest.as_slice() {
+        match one {
+            Ex::Pow(b, p) if matches!(**p, Ex::Num(m) if m == -1.0) => {
+                if let Some(cs) = poly_coeffs(b, v, 1)
+                    && cs.len() == 2
+                {
+                    return Ok(mul(div(coef, cs[1].clone()), func("log", (**b).clone())));
+                }
+            }
+            Ex::Fn(n, a) if n == "exp" && a.len() == 1 => {
+                if let Some((k, _)) = rate_in(&a[0], v)
+                    && !is_zero(&k)
+                {
+                    return Ok(mul(div(coef, k), one.clone()));
+                }
+            }
+            Ex::Fn(n, a) if (n == "sin" || n == "cos") && a.len() == 1 => {
+                if let Some((k, _)) = rate_in(&a[0], v)
+                    && !is_zero(&k)
+                {
+                    let anti = if n == "sin" { neg(func("cos", a[0].clone())) } else { func("sin", a[0].clone()) };
+                    return Ok(mul(div(coef, k), anti));
+                }
+            }
+            _ => {}
+        }
+    }
+    Err("int: no closed form found for this expression".into())
 }

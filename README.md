@@ -48,12 +48,13 @@ ahí scripts `.m`.
 
 ## Lo que aún no hace
 
-- Cálculo simbólico con parámetros sin valor (`syms a; laplace(exp(-a*t))`): los coeficientes deben ser números.
-- Matrices simbólicas y complejos dentro de expresiones simbólicas.
-- Sistemas con varias entradas en forma `tf` (sí en `ss`), retardos internos en lazos (usa `pade`).
-- `connect` por nombres de señales, `input()` interactivo.
-- Abrir modelos de otros programas de diagramas de bloques: el formato es propio (JSON).
-- Elegir archivos con el selector de Android: por ahora se usa la carpeta de la app.
+- Simbólico con letras: funciona en `laplace`, `ilaplace`, `ztrans`, `solve` (grados 1 y 2), `int`, `coeffs` y `collect` para las formas de las tablas; no en `dsolve`, `iztrans`, `fourier` ni `partfrac`, y los resultados no siempre salen simplificados.
+- `connect` y `sumblk` (conexión por nombres de señales); linealizar un modelo de bloques (`linmod`).
+- Abrir modelos de otros programas de diagramas de bloques y archivos `.mat` binarios: el formato de los modelos es propio (JSON).
+- Elegir archivos con el selector de Android: se usa la carpeta `Documentos/JeraLab`.
+- Herramientas interactivas (`sisotool`, `pidTuner`, pinchar en `rlocfind`), dinámica de robots, arrays de 3 dimensiones, curvas de nivel y guardar figuras en archivo.
+
+Ya no son límites: matrices simbólicas, complejos en expresiones simbólicas, `tf` de varias entradas y salidas (se guarda en `ss`), retardos dentro de un lazo (se aproximan por Padé, con aviso) e `input` (la app pregunta en un cuadro).
 
 ## Desarrollo
 

@@ -506,3 +506,23 @@ fn a_model_runs_from_a_script() {
     assert!(num(&it, "n")[0] > 10.0 && close(*num(&it, "t").last().unwrap(), 5.0));
     assert_eq!(num(&it, "y").len() % num(&it, "t").len(), 0);
 }
+
+#[test]
+fn transforms_and_equations_take_letters_as_coefficients() {
+    let it = run(
+        "syms a b c w t s x n z wn zeta K; f1 = laplace(exp(-a*t)); f2 = laplace(sin(w*t)); g1 = ilaplace(1/(s+a)); g2 = ilaplace(w/(s^2+w^2)); z1 = ztrans(a^n); r = solve(a*x + b == 0, x); q = int(a*x^2 + b, x); e = int(exp(-a*t), t); y = ilaplace(wn^2/(s*(s^2 + 2*zeta*wn*s + wn^2))); yv = double(subs(subs(subs(y, wn, 2), zeta, 0.5), t, 1)); [ys, ts] = step(tf(4, [1 2 4]), 0:0.5:1); h = ilaplace(1/((s+a)*(s+b))); hv = double(subs(subs(subs(h, a, 1), b, 3), t, 0.7)); rr = solve(a*x^2 + b*x + c, x); r1 = double(subs(subs(subs(rr(1), a, 1), b, -3), c, 2));",
+    );
+    assert_eq!(shown(&it, "f1"), "1/(s + a)");
+    assert_eq!(shown(&it, "f2"), "w/(s^2 + w^2)");
+    assert_eq!(shown(&it, "g1"), "exp(-a*t)");
+    assert_eq!(shown(&it, "g2"), "sin(w*t)");
+    assert_eq!(shown(&it, "z1"), "z/(z - a)");
+    assert_eq!(shown(&it, "r"), "-b/a");
+    assert_eq!(shown(&it, "q"), "1/3*a*x^3 + b*x");
+    assert!(shown(&it, "e").contains("exp(-a*t)") && !shown(&it, "e").contains("t^"));
+    // The step response of a second-order system, against the numeric one at t = 1.
+    assert!((num(&it, "yv")[0] - num(&it, "ys")[2]).abs() < 1e-4, "{} vs {}", num(&it, "yv")[0], num(&it, "ys")[2]);
+    let want = ((-0.7f64).exp() - (-2.1f64).exp()) / 2.0;
+    assert!((num(&it, "hv")[0] - want).abs() < 1e-9);
+    assert!(close(num(&it, "r1")[0], 1.0));
+}

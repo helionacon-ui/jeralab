@@ -156,7 +156,7 @@ REFERENCE = [
  ("title  xlabel  ylabel  legend('a','b')  text(x,y,'t')", "Rótulos."),
  ("sgtitle('...')", "Título de toda la figura."),
 ]),
-("Cálculo simbólico", "Declara antes los símbolos con syms. Los coeficientes de transformadas y de dsolve deben ser números.", [
+("Cálculo simbólico", "Declara antes los símbolos con syms. Las transformadas de Laplace y Z, solve e int admiten letras como coeficientes (syms a; laplace(exp(-a*t))); dsolve necesita números.", [
  ("syms x y t   syms y(t)", "Variables simbólicas; y(t) declara una función desconocida."),
  ("sym('x')   sym(1/3)", "Crea un símbolo o un número exacto."),
  ("diff(f, x)   diff(f, x, n)", "Derivada (n-ésima)."),
@@ -312,7 +312,7 @@ MISSING = [
  ("loadrobot, rigidBodyTree, inverseKinematics", "Los objetos de la toolbox oficial de robótica no existen: usa Link y SerialLink."),
  ("print, saveas, contour", "No se guardan figuras en archivo (haz una captura) ni hay curvas de nivel."),
  ("Arrays de 3 dimensiones", "No existen: ctraj devuelve una celda; mag(1,1,k) de bode sí funciona."),
- ("Simbólico con letras como coeficientes", "laplace(exp(-a*t)), solve(a*x+b, x) o dsolve con parámetros no están; con números sí."),
+ ("Simbólico con letras como coeficientes", "Funciona en laplace, ilaplace, ztrans, solve (grados 1 y 2), int, coeffs y collect para las formas de las tablas, sin simplificar siempre el resultado. No en dsolve, iztrans, fourier ni partfrac."),
  ("pidtune", "Usa una regla propia: las ganancias no coinciden con las de otros programas."),
  ("surf y mesh", "Se dibujan como malla con vista fija; no giran."),
 ]
