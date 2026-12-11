@@ -1135,7 +1135,138 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
             );
             Ok(vec![Value::Cell(Box::new(Cell { rows: 1, cols: items.len(), items }))])
         }
-        "mstraj" => Err("mstraj: paths through several points aren't available; chain jtraj between each pair of points".into()),
+        "mstraj" => {
+            // mstraj(P, QDMAX, TSEG, Q0, DT, TACC): a path Q0 -> P(1) -> ... -> P(m).
+            // Segment j lasts TSEG(j), or, from the speed limit, max_k |dq_k|/QDMAX(k) rounded
+            // up to a whole number of samples. TACC smooths the velocity change at each way
+            // point. (JeraLab's own build; numbers may differ a little from other programs.)
+            let p_mat = arg_m(args, 0, f)?;
+            let q0 = arg_m(args, 3, f)?;
+            let n = q0.len();
+            if p_mat.cols != n || n == 0 {
+                return Err("mstraj: Q0 and each row of P must have the same number of columns (axes)".into());
+            }
+            let m = p_mat.rows;
+            if m == 0 {
+                return Err("mstraj: P needs at least one way point (one row)".into());
+            }
+            let dt = arg_s(args, 4, f)?;
+            if dt <= 0.0 {
+                return Err("mstraj: the sample time DT must be positive".into());
+            }
+            let tacc = if args.len() > 5 { arg_s(args, 5, f)?.max(0.0) } else { 0.0 };
+            let qdmax = arg_m(args, 1, f).ok().filter(|v| !v.is_empty());
+            let tseg = arg_m(args, 2, f).ok().filter(|v| !v.is_empty());
+            if let Some(ref q) = qdmax
+                && q.len() != n
+            {
+                return Err("mstraj: QDMAX needs one value per axis".into());
+            }
+            if let Some(ref t) = tseg
+                && t.len() != m
+            {
+                return Err("mstraj: TSEG needs one time per segment (one per row of P)".into());
+            }
+            if qdmax.is_none() && tseg.is_none() {
+                return Err("mstraj: give either QDMAX (speed per axis) or TSEG (time per segment)".into());
+            }
+            // The way points, Q0 first.
+            let point = |j: usize| -> Vec<f64> { if j == 0 { q0.data.clone() } else { (0..n).map(|k| p_mat.get(j - 1, k)).collect() } };
+            // Segment times and constant velocities.
+            let mut times = Vec::with_capacity(m);
+            let mut vels: Vec<Vec<f64>> = Vec::with_capacity(m);
+            for j in 1..=m {
+                let (a, b) = (point(j - 1), point(j));
+                let dq: Vec<f64> = (0..n).map(|k| b[k] - a[k]).collect();
+                let tj = match (&tseg, &qdmax) {
+                    (Some(t), _) => t.data[j - 1],
+                    (_, Some(qd)) => {
+                        let raw = dq.iter().zip(&qd.data).map(|(d, m)| if *m != 0.0 { (d / m).abs() } else { 0.0 }).fold(0.0, f64::max);
+                        (raw / dt).ceil().max(1.0) * dt
+                    }
+                    _ => return Err("mstraj: give either QDMAX or TSEG".into()),
+                };
+                if tj <= 0.0 {
+                    return Err("mstraj: every segment time must be positive".into());
+                }
+                times.push(tj);
+                vels.push((0..n).map(|k| dq[k] / tj).collect());
+            }
+            let total: f64 = times.iter().sum();
+            // Segment boundaries in time.
+            let mut bound = vec![0.0];
+            let mut acc = 0.0;
+            for t in &times {
+                acc += t;
+                bound.push(acc);
+            }
+            // Velocity of axis k at time t: the segment's, blended over TACC around each way
+            // point (and ramped from or to zero at the ends).
+            let vel = |t: f64, k: usize| -> f64 {
+                let seg = bound.iter().position(|&b| t < b).unwrap_or(m).saturating_sub(1).min(m - 1);
+                let v_here = vels[seg][k];
+                if tacc <= 0.0 {
+                    return v_here;
+                }
+                let half = (tacc * 0.5).min(times[seg] * 0.5);
+                // Start ramp 0 -> v_1.
+                if t < half {
+                    return v_here * (t / half);
+                }
+                // End ramp v_m -> 0.
+                if t > total - half {
+                    return v_here * ((total - t) / half).max(0.0);
+                }
+                // Blend at the interior way point at bound[seg] (start of this segment).
+                if seg > 0 && t < bound[seg] + half {
+                    let v_prev = vels[seg - 1][k];
+                    let x = (t - (bound[seg] - half)) / tacc; // 0..1 across the window
+                    return v_prev + (v_here - v_prev) * x.clamp(0.0, 1.0);
+                }
+                // Blend into the next way point at bound[seg+1].
+                if seg + 1 < m && t > bound[seg + 1] - half {
+                    let v_next = vels[seg + 1][k];
+                    let x = (t - (bound[seg + 1] - half)) / tacc;
+                    return v_here + (v_next - v_here) * x.clamp(0.0, 1.0);
+                }
+                v_here
+            };
+            let steps = (total / dt).round().max(1.0) as usize + 1;
+            if steps.saturating_mul(n) > 5_000_000 {
+                return Err("mstraj: too many samples; use a larger DT".into());
+            }
+            let mut q = Matrix::filled(steps, n, 0.0);
+            if tacc <= 0.0 {
+                // No blend: exact straight lines between the way points.
+                for i in 0..steps {
+                    let t = (i as f64 * dt).min(total);
+                    let seg = bound.iter().position(|&b| t < b).unwrap_or(m).saturating_sub(1).min(m - 1);
+                    let frac = ((t - bound[seg]) / times[seg]).clamp(0.0, 1.0);
+                    let (a, b) = (point(seg), point(seg + 1));
+                    for (k, (av, bv)) in a.iter().zip(&b).enumerate() {
+                        q.set(i, k, av + (bv - av) * frac);
+                    }
+                }
+            } else {
+                let mut pos = q0.data.clone();
+                for (k, p) in pos.iter().enumerate() {
+                    q.set(0, k, *p);
+                }
+                for i in 1..steps {
+                    let t = i as f64 * dt;
+                    for (k, p) in pos.iter_mut().enumerate() {
+                        // The trapezoid rule over the step.
+                        let v = 0.5 * (vel(t - dt, k) + vel(t.min(total), k));
+                        *p += v * dt;
+                        q.set(i, k, *p);
+                    }
+                }
+                for (k, v) in point(m).into_iter().enumerate() {
+                    q.set(steps - 1, k, v);
+                }
+            }
+            Ok(vec![Value::Num(q)])
+        }
         "loadrobot" | "rigidBodyTree" | "rigidBody" | "rigidBodyJoint" | "inverseKinematics" => {
             Err(format!("{f}: robots of that toolbox aren't available; build the arm with Link and SerialLink, or load mdl_puma560 or mdl_irb140"))
         }

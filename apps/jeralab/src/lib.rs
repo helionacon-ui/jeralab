@@ -192,6 +192,8 @@ pub struct App {
     fig_marks: Vec<u64>,
     /// Text being typed into a figure's edit boxes, by control id.
     pub(crate) fig_edit_bufs: HashMap<usize, String>,
+    /// Animation state of a figure that has frames: (current frame, playing, frame count).
+    pub(crate) anim: HashMap<PlotId, (usize, bool, usize)>,
     // Layout.
     pub(crate) page: Page,
     pub(crate) top_tab: TopTab,
@@ -254,6 +256,7 @@ impl App {
             settings_shown: None,
             fig_marks: Vec::new(),
             fig_edit_bufs: HashMap::new(),
+            anim: HashMap::new(),
             page: saved.page,
             top_tab: saved.top_tab,
             ribbon: Ribbon::Home,

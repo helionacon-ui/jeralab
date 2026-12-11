@@ -182,7 +182,16 @@ impl App {
                     }
                     ax.series.push(s);
                 }
-                Some(Figure { rows: 1, cols: 1, axes: vec![(0, ax)], current: 0, title: String::new(), control_ids: Vec::new(), axes_pos: None })
+                Some(Figure {
+                    rows: 1,
+                    cols: 1,
+                    axes: vec![(0, ax)],
+                    current: 0,
+                    title: String::new(),
+                    control_ids: Vec::new(),
+                    axes_pos: None,
+                    frames: Vec::new(),
+                })
             }
         }
     }
@@ -230,8 +239,35 @@ impl App {
             });
             height -= ui.cursor().top() - before;
         }
+        // An animation (a figure with frames): show play/pause and a frame control, and play
+        // the frames on a timer. The drawing shown is the chosen frame.
+        let mut shown_fig = source.clone();
+        if source.frames.len() > 1 {
+            let n = source.frames.len();
+            let st = self.anim.entry(id).or_insert((0, true, n));
+            if st.2 != n {
+                *st = (0, true, n); // the script re-ran: start over
+            }
+            if st.1 {
+                st.0 = (st.0 + 1) % n;
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+            }
+            let (mut frame, mut playing) = (st.0, st.1);
+            egui::Frame::new().fill(pal.chrome).corner_radius(4.0).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if icons::wide(ui, Icon::Run, if playing { "Pausar" } else { "Reproducir" }, playing).clicked() {
+                        playing = !playing;
+                    }
+                    ui.add(egui::Slider::new(&mut frame, 0..=n - 1).text(format!("/ {n}")).clamping(egui::SliderClamping::Always));
+                });
+            });
+            let moved = frame != self.anim[&id].0;
+            self.anim.insert(id, (frame, playing && !moved, n));
+            height -= 40.0;
+            shown_fig.axes = source.frames[frame.min(n - 1)].clone();
+        }
         let set = self.plot_settings.get(&id).cloned().unwrap_or_default();
-        let fig = styled(&source, &set);
+        let fig = styled(&shown_fig, &set);
         let chart_id = Id::unique((
             "plot",
             id,

@@ -153,7 +153,7 @@ REFERENCE = [
  ("uicontrol('Style', 'slider', …, 'Callback', @f)", "Deslizadores, desplegables (popupmenu), botones, casillas y cuadros 'edit' en la figura, con su llamada: al cambiarlos (o escribir en un 'edit' y pulsar Intro) se ejecuta f y se redibuja. get/set leen y cambian su valor."),
  ("function principal() … end", "Un archivo solo de funciones ejecuta la primera, como al pulsar Ejecutar en el escritorio."),
 ]),
-("Gráficas", "Cada figura se abre en su ventana (pestañas en el móvil). En «Ajustes» se cambian color, grosor y nombre de cada línea, límites, escala logarítmica, rejilla y títulos.", [
+("Gráficas", "Cada figura se abre en su ventana (pestañas en el móvil). En «Ajustes» se cambian color, grosor y nombre de cada línea, límites, escala logarítmica, rejilla y títulos. Un bucle con cla/plot y pause (o drawnow) se guarda como animación y la figura la reproduce con un control de reproducir/pausar.", [
  ("plot(x, y)   plot(x, y, 'r--o')", "Línea. El estilo combina color (r g b k m c y), trazo (- -- : -.) y marcador (o x + * s d ^)."),
  ("plot(x1, y1, x2, y2, ...)", "Varias curvas a la vez."),
  ("plot(..., 'LineWidth', 2, 'Color', [1 0 0])", "Grosor y color."),
@@ -294,6 +294,7 @@ REFERENCE = [
  ("[q, qd, qdd] = jtraj(q0, q1, n)", "Trayectoria articular con polinomio de 5.º grado."),
  ("Ts = ctraj(T0, T1, n)", "Trayectoria cartesiana; las poses vienen en una celda: Ts{k}."),
  ("[s, sd, sdd] = tpoly(s0, s1, n)   lspb(s0, s1, n)", "Perfil polinómico y trapezoidal."),
+ ("T = mstraj(P, QDMAX, TSEG, Q0, DT, TACC)", "Trayectoria por varios puntos (las filas de P): tiempos TSEG o velocidad máxima QDMAX por eje, muestreo DT y mezcla suave TACC. (Propia de la app.)"),
  ("trvec2tform  tform2trvec  eul2rotm  rotm2eul  eul2tform  tform2eul", "Conversiones (ángulos ZYX)."),
 ]),
 ("Modelos de bloques desde comandos", "", [
@@ -332,7 +333,7 @@ MISSING = [
  ("Archivos .slx y .mat binarios", "No se pueden abrir: no tienen formato público. Los modelos se hacen en el editor de la app; load lee texto y CSV."),
  ("rlocfind(G) pinchando, sisotool, pidTuner, r.teach", "Las herramientas interactivas no existen. rlocfind necesita el punto; sisotool y ltiview dibujan el lugar de las raíces o el escalón, con aviso."),
  ("linmod, linearize", "No hay linealización de modelos de bloques."),
- ("mstraj, ikine6s exacto, r.rne, r.gravload, r.inertia", "Sin trayectorias por varios puntos ni dinámica del robot. ikine6s da una solución numérica."),
+ ("ikine6s exacto, r.rne, r.gravload, r.inertia", "Sin dinámica del robot (masas e inercias): solo cinemática y trayectorias. ikine6s da una solución numérica."),
  ("loadrobot, rigidBodyTree, inverseKinematics", "Los objetos de la toolbox oficial de robótica no existen: usa Link y SerialLink."),
  ("print, saveas, contour", "No se guardan figuras en archivo (haz una captura) ni hay curvas de nivel."),
  ("Arrays de 3 dimensiones", "No existen: ctraj devuelve una celda; mag(1,1,k) de bode sí funciona."),

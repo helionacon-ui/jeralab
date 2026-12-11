@@ -689,3 +689,38 @@ fn a_slider_redraws_through_its_callback() {
     assert_eq!(end(&it), (8.0, 16.0));
     assert_eq!(it.controls[1].strings, vec!["8".to_string()]);
 }
+
+#[test]
+fn mstraj_goes_through_the_way_points() {
+    let it = run(
+        "A = mstraj([1 0; 1 1], [], [2; 2], [0 0], 0.1); szA = size(A); ini = A(1, :); mid = A(21, :); fin = A(end, :); B = mstraj([2 0], [1 1], [], [0 0], 0.25); endB = B(end, :); C = mstraj([1 1; 0 2], [], [1; 1], [0 0], 0.05, 0.3); iniC = C(1, :); finC = C(end, :); okC = all(isfinite(C(:)));",
+    );
+    assert_eq!(num(&it, "szA"), vec![41.0, 2.0]);
+    assert_eq!(num(&it, "ini"), vec![0.0, 0.0]);
+    // The path reaches the first way point halfway and the last at the end.
+    assert_eq!(num(&it, "mid"), vec![1.0, 0.0]);
+    assert_eq!(num(&it, "fin"), vec![1.0, 1.0]);
+    // From a speed limit, a 2-unit move at speed 1 takes 2 s and ends on target.
+    assert_eq!(num(&it, "endB"), vec![2.0, 0.0]);
+    // With a blend it still starts at Q0, ends at the last point, and stays finite.
+    assert_eq!(num(&it, "iniC"), vec![0.0, 0.0]);
+    assert!(close(num(&it, "finC")[0], 0.0) && close(num(&it, "finC")[1], 2.0));
+    assert_eq!(num(&it, "okC")[0], 1.0);
+}
+
+#[test]
+fn an_animation_loop_keeps_its_frames() {
+    let it = run("figure;\nfor k = 1:10\n  t = k/10;\n  cla;\n  plot([0 cos(t)], [0 sin(t)], 'o-');\n  axis([-1 1 -1 1]);\n  pause(0.05);\nend");
+    let fig = &it.figures[0];
+    // One frame per turn of the loop, each a different drawing.
+    assert_eq!(fig.frames.len(), 10, "{}", fig.frames.len());
+    let tip = |f: &Vec<(usize, jeralab_engine::mlang::interp::Axes)>| {
+        let s = &f[0].1.series[0];
+        (*s.x.last().unwrap(), *s.y.last().unwrap())
+    };
+    assert!(close(tip(&fig.frames[0]).0, 0.1f64.cos()));
+    assert!(close(tip(&fig.frames[9]).0, 1.0f64.cos()));
+    // A plot with no loop keeps no frames.
+    let it2 = run("figure; plot([0 1], [0 1]);");
+    assert!(it2.figures[0].frames.is_empty());
+}

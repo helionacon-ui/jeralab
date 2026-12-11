@@ -94,12 +94,38 @@ pub struct Figure {
     /// Where the plot sits in the figure, normalized [x, y, w, h] (`axes('Position', …)`); the
     /// controls take the rest. `None` means the plot fills the figure.
     pub axes_pos: Option<[f64; 4]>,
+    /// Snapshots taken at each `pause`/`drawnow` in a loop: the frames of an animation. Empty
+    /// for an ordinary plot; the app plays them when there is more than one.
+    pub frames: Vec<Vec<(usize, Axes)>>,
 }
 
 impl Figure {
     pub fn single() -> Self {
-        Self { rows: 1, cols: 1, axes: vec![(0, Axes::default())], current: 0, title: String::new(), control_ids: Vec::new(), axes_pos: None }
+        Self {
+            rows: 1,
+            cols: 1,
+            axes: vec![(0, Axes::default())],
+            current: 0,
+            title: String::new(),
+            control_ids: Vec::new(),
+            axes_pos: None,
+            frames: Vec::new(),
+        }
     }
+    /// Keeps the current drawing as an animation frame (at a `pause` inside a loop), unless it
+    /// is empty or the same as the last one kept.
+    pub fn snapshot(&mut self) {
+        if self.axes.iter().all(|(_, a)| a.series.is_empty()) {
+            return;
+        }
+        if self.frames.last().is_some_and(|f| *f == self.axes) {
+            return;
+        }
+        if self.frames.len() < 600 {
+            self.frames.push(self.axes.clone());
+        }
+    }
+
     /// The axes drawing goes to, made if missing.
     pub fn axes_mut(&mut self) -> &mut Axes {
         if self.rows == 0 {

@@ -1654,7 +1654,16 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Optio
                 it.eval_value(&answer).map(|v| vec![v]).map_err(|e| format!("input: {e}"))
             }
             "keyboard" => Err("keyboard: not available in the app".into()),
-            "pause" | "drawnow" | "beep" => Ok(Vec::new()),
+            "pause" | "drawnow" | "beep" => {
+                // A pause or drawnow inside a loop marks one animation frame.
+                if name != "beep"
+                    && let Some(k) = it.current_fig
+                    && let Some(fig) = it.figures.get_mut(k)
+                {
+                    fig.snapshot();
+                }
+                Ok(Vec::new())
+            }
             "eig" => {
                 if let (Some(Value::Num(a)), Some(Value::Num(bm))) = (args.first(), args.get(1)) {
                     // Generalised: eig(A, B) = eig(B \ A).
