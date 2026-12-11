@@ -612,7 +612,7 @@ fn draw_arm(it: &mut Interp, arm: &[Joint], q: &Matrix, name: &str) {
 // ----- automatic PID tuning -----
 
 /// The frequency where the phase of `g` first falls to `target` degrees, and the gain there.
-fn crossing(g: &Sys, target: f64) -> R<Option<(f64, f64)>> {
+pub(crate) fn crossing(g: &Sys, target: f64) -> R<Option<(f64, f64)>> {
     let mut unwrapped = 0.0;
     let mut last: Option<(f64, f64)> = None;
     for k in 0..=1600 {

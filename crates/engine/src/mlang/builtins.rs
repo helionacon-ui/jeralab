@@ -171,6 +171,7 @@ pub fn exists(name: &str) -> bool {
         || super::builtins_more::NAMES.contains(&name)
         || super::builtins_x::NAMES.contains(&name)
         || super::builtins_stats::NAMES.contains(&name)
+        || super::builtins_design::NAMES.contains(&name)
         || super::builtins_robot::NAMES.contains(&name)
         || super::builtins_ctrl::NAMES.contains(&name)
         || crate::sym::NAMES.contains(&name)
@@ -183,6 +184,7 @@ pub fn all_names() -> Vec<&'static str> {
         .chain(super::builtins_more::NAMES)
         .chain(super::builtins_x::NAMES)
         .chain(super::builtins_stats::NAMES)
+        .chain(super::builtins_design::NAMES)
         .chain(super::builtins_robot::NAMES)
         .chain(super::builtins_ctrl::NAMES)
         .chain(crate::sym::NAMES)
@@ -477,6 +479,9 @@ pub(crate) fn rng_next(it: &mut Interp) -> f64 {
 }
 
 pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Value>> {
+    if let Some(r) = super::builtins_design::call(it, name, args, nout) {
+        return r;
+    }
     if let Some(r) = super::builtins_stats::call(it, name, args, nout) {
         return r;
     }

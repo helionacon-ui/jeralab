@@ -385,6 +385,32 @@ pub(crate) const SUBJECTS: &[Subject] = &[
                 ],
             },
             Example {
+                title: "Redes de adelanto y de atraso",
+                lines: &[
+                    ("s = tf('s'); G = 4/(s*(s + 2));", "planta"),
+                    ("[Gm, Pm] = margin(10*G)", "con K = 10 el margen de fase es escaso"),
+                    ("C1 = adelanto(G, 50, 10)", "red de adelanto por Bode, con sus pasos"),
+                    ("C2 = atraso(G, 50, 10)", "red de atraso por Bode"),
+                    ("figure; margin(C1*G)", "márgenes con el adelanto"),
+                    ("C3 = adelanto_ldr(G, 0.5, 4)", "por el lugar de las raíces: ζ = 0,5 y ωn = 4"),
+                    ("figure; rlocus(C3*G); sgrid(0.5, 4)", "el lugar pasa por el polo pedido"),
+                    (
+                        "figure; step(feedback(C1*G, 1), feedback(C2*G, 1), feedback(C3*G, 1), 6); legend('adelanto', 'atraso', 'adelanto LDR'); grid on",
+                        "las tres respuestas",
+                    ),
+                ],
+            },
+            Example {
+                title: "Lazo por nombres de señales",
+                lines: &[
+                    ("G = tf(4, [1 2 0]); G.InputName = 'u'; G.OutputName = 'y';", "planta: de u a y"),
+                    ("C = pid(2, 1); C.InputName = 'e'; C.OutputName = 'u';", "controlador: de e a u"),
+                    ("S = sumblk('e = r - y');", "sumador: e = r − y"),
+                    ("T = connect(G, C, S, 'r', {'y', 'u'});", "de la referencia a la salida y al mando"),
+                    ("figure; step(T, 8); grid on", "salida y esfuerzo de control"),
+                ],
+            },
+            Example {
                 title: "Controlador digital",
                 lines: &[
                     ("G = tf(10, [1 3 2]); Ts = 0.05;", "planta y periodo de muestreo"),

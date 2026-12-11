@@ -9,6 +9,8 @@ SerialLink
 abs
 acker
 acos
+adelanto
+adelanto_ldr
 all
 allmargin
 angle
@@ -21,6 +23,8 @@ arrayfun
 asin
 atan
 atan2
+atraso
+atraso_ldr
 axis
 bandwidth
 bar
@@ -449,6 +453,7 @@ subexpr
 subplot
 subs
 sum
+sumblk
 suptitle
 surf
 surfc

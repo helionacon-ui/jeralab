@@ -80,7 +80,6 @@ pub const NAMES: &[&str] = &[
     "isdt",
     "printsys",
     "totaldelay",
-    "connect",
     "append",
     "ss2ss",
     "canon",
@@ -1272,7 +1271,6 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
             let a2 = super::linalg::mul(&super::linalg::mul(&t, &a)?, &v)?;
             Ok(vec![sysv(Sys::ss(a2, super::linalg::mul(&t, &b)?, super::linalg::mul(&c, &v)?, d, s.ts)?), Value::Num(t)])
         }
-        "connect" => Err("connect: name-based interconnection isn't supported; build the loop with series, parallel and feedback".into()),
         "norm_h2" => Err("norm_h2: not available yet".into()),
         _ => Err(format!("'{name}' is not available yet")),
     }
@@ -1340,6 +1338,14 @@ pub fn sys_field(s: &Sys, f: &str) -> R<Value> {
         "num" | "Numerator" => cell1(row(s.tf_data()?.0)),
         "den" | "Denominator" => cell1(row(s.tf_data()?.1)),
         "Ts" => Value::scalar(s.ts.max(0.0)),
+        "InputName" | "OutputName" => {
+            let names = if f == "InputName" { &s.input_names } else { &s.output_names };
+            Value::Cell(Box::new(super::value::Cell {
+                rows: names.len(),
+                cols: usize::from(!names.is_empty()),
+                items: names.iter().map(|n| Value::Str(n.clone())).collect(),
+            }))
+        }
         "Z" => cell1(ccol(s.zpk_data()?.0)),
         "P" => cell1(ccol(s.zpk_data()?.1)),
         "K" => Value::scalar(s.zpk_data()?.2),

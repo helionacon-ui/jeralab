@@ -49,7 +49,7 @@ ahí scripts `.m`.
 ## Lo que aún no hace
 
 - Simbólico con letras: funciona en `laplace`, `ilaplace`, `ztrans`, `solve` (grados 1 y 2), `int`, `coeffs` y `collect` para las formas de las tablas; no en `dsolve`, `iztrans`, `fourier` ni `partfrac`, y los resultados no siempre salen simplificados.
-- `connect` y `sumblk` (conexión por nombres de señales); linealizar un modelo de bloques (`linmod`).
+- Linealizar un modelo de bloques (`linmod`).
 - Abrir modelos de otros programas de diagramas de bloques y archivos `.mat` binarios: el formato de los modelos es propio (JSON).
 - Elegir archivos con el selector de Android: se usa la carpeta `Documentos/JeraLab`.
 - Herramientas interactivas (`sisotool`, `pidTuner`, pinchar en `rlocfind`), dinámica de robots, arrays de 3 dimensiones, curvas de nivel y guardar figuras en archivo.

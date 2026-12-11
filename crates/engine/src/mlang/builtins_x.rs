@@ -67,6 +67,12 @@ pub const NAMES: &[&str] = &[
 
 /// One line of help for the functions people ask about most (shown in Spanish, as the app is).
 const HINTS: &[(&str, &str)] = &[
+    ("adelanto", "C = adelanto(G, MF)  ·  adelanto(G, MF, K)  ·  [C, info] = adelanto(G, MF): red de adelanto por Bode, con sus pasos"),
+    ("atraso", "C = atraso(G, MF)  ·  atraso(G, MF, K): red de atraso por Bode, con sus pasos"),
+    ("adelanto_ldr", "C = adelanto_ldr(G, sd)  ·  adelanto_ldr(G, zeta, wn): red de adelanto por el lugar de las raíces"),
+    ("atraso_ldr", "C = atraso_ldr(G, sd)  ·  atraso_ldr(G, sd, beta): red de atraso por el lugar de las raíces"),
+    ("sumblk", "S = sumblk('e = r - y'): sumador con nombres de señales, para connect"),
+    ("connect", "T = connect(G, C, S, 'r', 'y'): une sistemas por los nombres de sus señales (G.InputName, G.OutputName)"),
     ("tf", "G = tf(num, den)  ·  G = tf(num, den, Ts)  ·  s = tf('s')  ·  z = tf('z', Ts)"),
     ("zpk", "G = zpk(ceros, polos, ganancia)  ·  zpk(G) convierte"),
     ("ss", "G = ss(A, B, C, D)  ·  G = ss(A, B, C, D, Ts)  ·  ss(G) convierte"),
@@ -328,8 +334,24 @@ pub fn sys_set_field(s: &mut Sys, f: &str, v: &Value) -> R<()> {
         }
         "Variable" => s.var = v.to_string().chars().next().unwrap_or(s.var),
         // Labels: kept nowhere, as nothing here reads them.
-        "Name" | "InputName" | "OutputName" | "StateName" | "Notes" | "UserData" | "TimeUnit" | "InputUnit" | "OutputUnit" | "InputGroup"
-        | "OutputGroup" => {}
+        "InputName" | "OutputName" | "u" | "y" => {
+            let names: Vec<String> = match v {
+                Value::Cell(cl) => cl.items.iter().map(ToString::to_string).collect(),
+                other => vec![other.to_string()],
+            };
+            let (ny, nu) = s.io_size();
+            let input = matches!(f, "InputName" | "u");
+            if names.len() != if input { nu } else { ny } {
+                return Err(format!(
+                    "{f}: the system has {} {}, and {} names were given",
+                    if input { nu } else { ny },
+                    if input { "inputs" } else { "outputs" },
+                    names.len()
+                ));
+            }
+            if input { s.input_names = names } else { s.output_names = names }
+        }
+        "Name" | "StateName" | "Notes" | "UserData" | "TimeUnit" | "InputUnit" | "OutputUnit" | "InputGroup" | "OutputGroup" => {}
         other => return Err(format!("a system has no property '{other}' that can be set")),
     }
     Ok(())

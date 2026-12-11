@@ -526,3 +526,39 @@ fn transforms_and_equations_take_letters_as_coefficients() {
     assert!((num(&it, "hv")[0] - want).abs() < 1e-9);
     assert!(close(num(&it, "r1")[0], 1.0));
 }
+
+#[test]
+fn lead_and_lag_networks_meet_what_was_asked() {
+    let it = run(
+        "s = tf('s'); G = 4/(s*(s+2)); [C1, i1] = adelanto(G, 50, 10); [g, p1] = margin(C1*G); [g, p0] = margin(10*G); [C2, i2] = atraso(G, 50, 10); [g, p2] = margin(C2*G); k1 = dcgain(C1); k2 = dcgain(C2); sd = -2 + 2*sqrt(3)*1i; C3 = adelanto_ldr(G, sd); d3 = min(abs(pole(feedback(C3*G, 1)) - sd)); C4 = adelanto_ldr(G, 0.5, 4); d4 = min(abs(pole(feedback(C4*G, 1)) - sd)); P = tf(1.06, [1 3 2 0]); sp = -0.33 + 0.59i; [C5, i5] = atraso_ldr(P, sp, 10); d5 = min(abs(pole(feedback(C5*P, 1)) - sp)); r5 = dcgain(C5); a = i1.alfa; b = i2.beta;",
+    );
+    let v = |n: &str| num(&it, n)[0];
+    // Both networks raise the margin to about the 50° asked for, and keep the gain given.
+    assert!(v("p0") < 25.0 && (v("p1") - 50.0).abs() < 3.0 && (v("p2") - 50.0).abs() < 3.0, "{} {} {}", v("p0"), v("p1"), v("p2"));
+    assert!(close(v("k1"), 10.0) && close(v("k2"), 10.0));
+    assert!(v("a") > 0.0 && v("a") < 1.0 && v("b") > 1.0);
+    // By the root locus the closed loop has the pole asked for (exactly for the lead; nearly
+    // for the lag, which moves it a little and multiplies the low-frequency gain).
+    assert!(v("d3") < 1e-6 && v("d4") < 1e-6, "{} {}", v("d3"), v("d4"));
+    assert!(v("d5") < 0.1 && v("r5") > 5.0, "{} {}", v("d5"), v("r5"));
+}
+
+#[test]
+fn systems_join_by_the_names_of_their_signals() {
+    let mut it = run(
+        "s = tf('s'); G = 4/(s*(s+2)); G.InputName = 'u'; G.OutputName = 'y'; C = pid(2, 1); C.InputName = 'e'; C.OutputName = 'u'; S = sumblk('e = r - y'); T = connect(G, C, S, 'r', {'y', 'u'}); R = feedback(C*G, 1); y1 = step(T, 0:0.5:3); y2 = step(R, 0:0.5:3); U = feedback(C, G); u2 = step(U, 0:0.5:3); n = T.InputName;",
+    );
+    let (y1, y2, u2) = (num(&it, "y1"), num(&it, "y2"), num(&it, "u2"));
+    assert_eq!(y1.len(), 14);
+    // The outputs come column by column: first y, then u.
+    for k in 0..7 {
+        assert!((y1[k] - y2[k]).abs() < 1e-6 && (y1[7 + k] - u2[k]).abs() < 1e-6, "{k}: {y1:?} {y2:?} {u2:?}");
+    }
+    assert!(it.run("connect(G, C, S, 'r', 'z')").unwrap_err().contains("'z'"));
+    assert!(it.run("H = tf(1, [1 1]); connect(H, 'r', 'y')").unwrap_err().contains("InputName"));
+    assert!(
+        it.run("K = tf(2, 1); K.u = 'e'; K.y = 'u'; D = tf(3, 1); D.u = 'u'; D.y = 'y'; S2 = sumblk('e = r + y'); connect(K, D, S2, 'r', 'y')")
+            .is_ok()
+    );
+    assert!(it.run("K = tf(1, 1); K.u = 'e'; K.y = 'y'; S3 = sumblk('e = r + y'); connect(K, S3, 'r', 'y')").unwrap_err().contains("algebraic loop"));
+}

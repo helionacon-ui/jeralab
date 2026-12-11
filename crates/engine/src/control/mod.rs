@@ -39,6 +39,10 @@ pub struct Sys {
     pub delay: f64,
     /// The variable shown: 's', 'z', 'p' or 'q'.
     pub var: char,
+    /// The names of the inputs and of the outputs, when given (`G.InputName = 'u'`): `connect`
+    /// joins systems by them. Operations give systems without names.
+    pub input_names: Vec<String>,
+    pub output_names: Vec<String>,
 }
 
 /// Coefficients with the leading zeros removed (an all-zero polynomial stays `[0]`).
@@ -98,11 +102,25 @@ impl Sys {
             return Err("tf: the denominator can't be zero".into());
         }
         let num = trim(&num);
-        Ok(Self { data: Data::Tf { num, den }, ts, delay: 0.0, var: if ts != 0.0 { 'z' } else { 's' } })
+        Ok(Self {
+            data: Data::Tf { num, den },
+            ts,
+            delay: 0.0,
+            var: if ts != 0.0 { 'z' } else { 's' },
+            input_names: Vec::new(),
+            output_names: Vec::new(),
+        })
     }
 
     pub fn zpk(z: Vec<C>, p: Vec<C>, k: f64, ts: f64) -> Self {
-        Self { data: Data::Zpk { z: real_if_close(&z), p: real_if_close(&p), k }, ts, delay: 0.0, var: if ts != 0.0 { 'z' } else { 's' } }
+        Self {
+            data: Data::Zpk { z: real_if_close(&z), p: real_if_close(&p), k },
+            ts,
+            delay: 0.0,
+            var: if ts != 0.0 { 'z' } else { 's' },
+            input_names: Vec::new(),
+            output_names: Vec::new(),
+        }
     }
 
     pub fn ss(a: Matrix, b: Matrix, c: Matrix, d: Matrix, ts: f64) -> R<Self> {
@@ -113,12 +131,26 @@ impl Sys {
                 a.rows, a.cols, b.rows, b.cols, c.rows, c.cols, d.rows, d.cols
             ));
         }
-        Ok(Self { data: Data::Ss { a, b, c, d }, ts, delay: 0.0, var: if ts != 0.0 { 'z' } else { 's' } })
+        Ok(Self {
+            data: Data::Ss { a, b, c, d },
+            ts,
+            delay: 0.0,
+            var: if ts != 0.0 { 'z' } else { 's' },
+            input_names: Vec::new(),
+            output_names: Vec::new(),
+        })
     }
 
     /// A static gain.
     pub fn gain(k: f64, ts: f64) -> Self {
-        Self { data: Data::Tf { num: vec![k], den: vec![1.0] }, ts, delay: 0.0, var: if ts != 0.0 { 'z' } else { 's' } }
+        Self {
+            data: Data::Tf { num: vec![k], den: vec![1.0] },
+            ts,
+            delay: 0.0,
+            var: if ts != 0.0 { 'z' } else { 's' },
+            input_names: Vec::new(),
+            output_names: Vec::new(),
+        }
     }
 
     pub fn form(&self) -> Form {
