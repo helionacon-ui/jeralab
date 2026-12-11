@@ -298,20 +298,25 @@ impl App {
                         fired = Some(id);
                     }
                 }
-                // Edit boxes show their value (the sliders drive them); not typed into here yet.
+                // Edit boxes: type a value and press Intro to run the control's callback. While
+                // not being typed in, they follow the value a callback writes into them.
                 _ => {
-                    let text = c.strings.first().cloned().unwrap_or_default();
-                    egui::Frame::new()
-                        .fill(Color32::WHITE)
-                        .stroke(egui::Stroke::new(1.0, pal.header))
-                        .corner_radius(3.0)
-                        .inner_margin(egui::Margin::symmetric(6, 3))
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(if text.is_empty() { " " } else { &text }).monospace().color(pal.text))
-                                    .selectable(true),
-                            );
-                        });
+                    let focus_id = ui.make_persistent_id(("fig-edit", id));
+                    let typing = ui.memory(|m| m.has_focus(focus_id));
+                    if !typing {
+                        self.fig_edit_bufs.insert(id, c.strings.first().cloned().unwrap_or_default());
+                    }
+                    let buf = self.fig_edit_bufs.entry(id).or_default();
+                    let r = ui.add(egui::TextEdit::singleline(buf).id(focus_id).desired_width(120.0).font(egui::TextStyle::Monospace));
+                    let current = c.strings.first().map(String::as_str).unwrap_or("");
+                    if r.lost_focus() && buf.as_str() != current {
+                        let text = buf.clone();
+                        self.interp.controls[id].strings = vec![text.clone()];
+                        if let Ok(v) = text.trim().parse::<f64>() {
+                            self.interp.controls[id].value = v;
+                        }
+                        fired = Some(id);
+                    }
                 }
             }
         }

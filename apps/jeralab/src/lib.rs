@@ -170,6 +170,8 @@ pub struct App {
     // Editor.
     pub(crate) script: String,
     pub(crate) script_name: String,
+    /// The character range selected in the editor, for comment/uncomment.
+    pub(crate) editor_sel: Option<(usize, usize)>,
     // Model.
     pub(crate) diagram: Diagram,
     pub(crate) canvas: Canvas,
@@ -188,6 +190,8 @@ pub struct App {
     pub(crate) active_plot: Option<PlotId>,
     pub(crate) settings_shown: Option<PlotId>,
     fig_marks: Vec<u64>,
+    /// Text being typed into a figure's edit boxes, by control id.
+    pub(crate) fig_edit_bufs: HashMap<usize, String>,
     // Layout.
     pub(crate) page: Page,
     pub(crate) top_tab: TopTab,
@@ -233,6 +237,7 @@ impl App {
             focus_prompt: false,
             script: if saved.script.is_empty() { WELCOME_SCRIPT.into() } else { saved.script },
             script_name: if saved.script_name.is_empty() { "ejemplo".into() } else { saved.script_name },
+            editor_sel: None,
             diagram,
             canvas: Canvas::default(),
             selected: None,
@@ -248,6 +253,7 @@ impl App {
             active_plot: None,
             settings_shown: None,
             fig_marks: Vec::new(),
+            fig_edit_bufs: HashMap::new(),
             page: saved.page,
             top_tab: saved.top_tab,
             ribbon: Ribbon::Home,

@@ -166,8 +166,23 @@ impl App {
                 if icons::wide(ui, Icon::Save, "Guardar como", false).clicked() {
                     self.dialog = Some(Dialog::SaveAs { folder: Folder::Scripts, name: self.script_name.clone() });
                 }
+                if icons::wide(ui, Icon::Console, "% Comentar", false)
+                    .on_hover_text("Comenta o descomenta las líneas seleccionadas (Ctrl+R / Ctrl+T)")
+                    .clicked()
+                {
+                    self.comment_selection(Comment::Toggle);
+                }
             });
         });
+        // Keyboard, like MATLAB: Ctrl+R comments, Ctrl+T uncomments.
+        if self.typing == crate::Typing::Editor {
+            let (r, t) = ui.input(|i| (i.modifiers.command && i.key_pressed(egui::Key::R), i.modifiers.command && i.key_pressed(egui::Key::T)));
+            if r {
+                self.comment_selection(Comment::On);
+            } else if t {
+                self.comment_selection(Comment::Off);
+            }
+        }
         let font = egui::TextStyle::Monospace.resolve(ui.style());
         egui::ScrollArea::both().id_salt("editor").auto_shrink([false, false]).show(ui, |ui| {
             ui.horizontal_top(|ui| {
@@ -182,22 +197,86 @@ impl App {
                     );
                 });
                 let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| ui.fonts_mut(|f| f.layout_job(job(text.as_str(), &font)));
-                let edit = ui.add(
-                    egui::TextEdit::multiline(&mut self.script)
-                        .id(egui::Id::unique("script"))
-                        .frame(egui::Frame::NONE)
-                        .code_editor()
-                        .margin(egui::Margin::symmetric(6, 2))
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(lines.max(12))
-                        .layouter(&mut layouter),
-                );
-                if edit.has_focus() {
+                let out = egui::TextEdit::multiline(&mut self.script)
+                    .id(egui::Id::unique("script"))
+                    .frame(egui::Frame::NONE)
+                    .code_editor()
+                    .margin(egui::Margin::symmetric(6, 2))
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(lines.max(12))
+                    .layouter(&mut layouter)
+                    .show(ui);
+                if out.response.has_focus() {
                     self.typing = crate::Typing::Editor;
+                }
+                // Remember what is selected, so the button, the menu and the shortcuts can act.
+                if let Some(cr) = out.cursor_range {
+                    self.editor_sel = Some((cr.primary.index.into(), cr.secondary.index.into()));
+                }
+                // Right-click: comment or uncomment, for the mouse.
+                let mut menu: Option<Comment> = None;
+                out.response.context_menu(|ui| {
+                    if ui.button("Comentar líneas").clicked() {
+                        menu = Some(Comment::On);
+                        ui.close();
+                    }
+                    if ui.button("Descomentar líneas").clicked() {
+                        menu = Some(Comment::Off);
+                        ui.close();
+                    }
+                });
+                if let Some(what) = menu {
+                    self.comment_selection(what);
                 }
             });
         });
     }
+
+    /// Comments or uncomments the lines the cursor or selection covers in the editor.
+    fn comment_selection(&mut self, what: Comment) {
+        let sel = self.editor_sel.unwrap_or((0, 0));
+        self.script = comment_lines(&self.script, sel, what);
+    }
+}
+
+/// Whether to comment, uncomment, or flip the selected lines.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Comment {
+    On,
+    Off,
+    Toggle,
+}
+
+/// Comments or uncomments the lines of `text` that the character range `sel` touches, the way
+/// MATLAB's Ctrl+R / Ctrl+T do: a `% ` at the start of each line, removed again to uncomment.
+pub(crate) fn comment_lines(text: &str, sel: (usize, usize), what: Comment) -> String {
+    let (a, b) = (sel.0.min(sel.1), sel.0.max(sel.1));
+    let line_at = |idx: usize| text.chars().take(idx).filter(|c| *c == '\n').count();
+    let (lo, hi) = (line_at(a), line_at(b));
+    let mut lines: Vec<String> = text.split('\n').map(ToString::to_string).collect();
+    let commented = |l: &str| l.trim_start().starts_with('%');
+    let any_code = (lo..=hi).any(|i| !lines[i].trim().is_empty());
+    let all_commented = (lo..=hi).filter(|i| !lines[*i].trim().is_empty()).all(|i| commented(&lines[i]));
+    let add = match what {
+        Comment::On => true,
+        Comment::Off => false,
+        // Flip: if every non-empty line is already commented, uncomment; else comment.
+        Comment::Toggle => !(any_code && all_commented),
+    };
+    for l in &mut lines[lo..=hi] {
+        if add {
+            if !l.trim().is_empty() {
+                *l = format!("% {l}");
+            }
+        } else {
+            let indent = l.len() - l.trim_start().len();
+            if let Some(after) = l[indent..].strip_prefix('%') {
+                let after = after.strip_prefix(' ').unwrap_or(after);
+                *l = format!("{}{after}", &l[..indent]);
+            }
+        }
+    }
+    lines.join("\n")
 }
 
 #[cfg(test)]
@@ -214,5 +293,33 @@ mod tests {
         assert_eq!(of(Tone::Keyword), ["if", "end"]);
         assert_eq!(of(Tone::Comment), ["% nota 'x'"]);
         assert_eq!(of(Tone::Number), ["2.5"]);
+    }
+}
+
+#[cfg(test)]
+mod comment_tests {
+    use super::{Comment, comment_lines};
+
+    fn sel(text: &str, from_line: usize, to_line: usize) -> (usize, usize) {
+        let start: usize = text.split('\n').take(from_line).map(|l| l.chars().count() + 1).sum();
+        let end: usize = text.split('\n').take(to_line + 1).map(|l| l.chars().count() + 1).sum::<usize>() - 1;
+        (start, end)
+    }
+
+    #[test]
+    fn comment_and_uncomment_the_selected_lines() {
+        let src = "a = 1\nb = 2\nc = 3";
+        // Lines 0 and 1 commented, line 2 left alone.
+        let out = comment_lines(src, sel(src, 0, 1), Comment::Toggle);
+        assert_eq!(out, "% a = 1\n% b = 2\nc = 3");
+        // Toggling again on the same lines removes the comment.
+        assert_eq!(comment_lines(&out, sel(&out, 0, 1), Comment::Toggle), src);
+        // Explicit off on a plain line changes nothing; on respects indentation of the marker.
+        assert_eq!(comment_lines(src, sel(src, 0, 0), Comment::Off), src);
+        let indented = "    x = 1";
+        assert_eq!(comment_lines(indented, (0, 9), Comment::On), "%     x = 1");
+        // Empty lines are left as they are.
+        let blank = "a = 1\n\nb = 2";
+        assert_eq!(comment_lines(blank, sel(blank, 0, 2), Comment::On), "% a = 1\n\n% b = 2");
     }
 }
