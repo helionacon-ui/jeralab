@@ -667,3 +667,25 @@ fn a_command_with_a_trailing_comment_ignores_it() {
     assert!(close(num(&it, "b")[0], 7.0 + 8.0));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_slider_redraws_through_its_callback() {
+    let mut it = run(
+        "function mini()\n  k = 2;\n  s = uicontrol('Style', 'slider', 'Min', 0, 'Max', 10, 'Value', 3, 'Callback', @redibuja);\n  lbl = uicontrol('Style', 'edit', 'String', '3');\n  redibuja();\n  function redibuja(~, ~)\n    v = get(s, 'Value');\n    set(lbl, 'String', sprintf('%.0f', v));\n    cla;\n    plot([0 v], [0 k*v]);\n  end\nend\nmini();",
+    );
+    // Two controls were made; the slider carries the callback, the edit box does not.
+    assert_eq!(it.controls.len(), 2);
+    assert_eq!(it.controls[0].style, "slider");
+    assert!(it.controls[0].callback.is_some() && it.controls[1].callback.is_none());
+    // The first draw: a line to (3, 6).
+    let end = |it: &Interp| {
+        let s = &it.figures[0].axes[0].1.series[0];
+        (*s.x.last().unwrap(), *s.y.last().unwrap())
+    };
+    assert_eq!(end(&it), (3.0, 6.0));
+    // Move the slider to 8 and fire it: the line and the edit box follow.
+    it.controls[0].value = 8.0;
+    it.fire_control(0).unwrap();
+    assert_eq!(end(&it), (8.0, 16.0));
+    assert_eq!(it.controls[1].strings, vec!["8".to_string()]);
+}

@@ -227,7 +227,7 @@ impl App {
         let mut interp = Interp::new();
         // `save`, `load` and `csvread` work in the app's folder.
         interp.data_dir = Some(data_dir.clone());
-        Self {
+        let mut app = Self {
             interp,
             console: Vec::new(),
             input: String::new(),
@@ -261,11 +261,31 @@ impl App {
             dialog: None,
             platform,
             keyboard_shown: false,
-            pending_documents: None,
             styled_for: None,
             touch: cfg!(target_os = "android"),
+            pending_documents: None,
+        };
+        app.run_startup_env();
+        app
+    }
+
+    /// Desktop preview only: if JERALAB_RUN names a script file, run it at start (answering its
+    /// questions from JERALAB_INPUTS, comma-separated) so a figure can be inspected.
+    #[cfg(not(target_os = "android"))]
+    fn run_startup_env(&mut self) {
+        if let Ok(path) = std::env::var("JERALAB_RUN")
+            && let Ok(src) = std::fs::read_to_string(&path)
+        {
+            if let Ok(inputs) = std::env::var("JERALAB_INPUTS") {
+                self.interp.input_answers = inputs.split(',').map(|s| s.trim().to_string()).collect();
+            }
+            self.script = src;
+            self.run_editor();
+            self.page = Page::Commands;
         }
     }
+    #[cfg(target_os = "android")]
+    fn run_startup_env(&mut self) {}
 
     /// On Android, the folder to save into once the user grants storage access.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]

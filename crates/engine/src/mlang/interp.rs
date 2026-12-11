@@ -88,11 +88,17 @@ pub struct Figure {
     pub current: usize,
     /// The super-title (`sgtitle`).
     pub title: String,
+    /// Indices into `Interp::controls` of the interactive controls on this figure (sliders,
+    /// edit boxes, menus, buttons). Empty for an ordinary plot.
+    pub control_ids: Vec<usize>,
+    /// Where the plot sits in the figure, normalized [x, y, w, h] (`axes('Position', …)`); the
+    /// controls take the rest. `None` means the plot fills the figure.
+    pub axes_pos: Option<[f64; 4]>,
 }
 
 impl Figure {
     pub fn single() -> Self {
-        Self { rows: 1, cols: 1, axes: vec![(0, Axes::default())], current: 0, title: String::new() }
+        Self { rows: 1, cols: 1, axes: vec![(0, Axes::default())], current: 0, title: String::new(), control_ids: Vec::new(), axes_pos: None }
     }
     /// The axes drawing goes to, made if missing.
     pub fn axes_mut(&mut self) -> &mut Axes {
@@ -120,6 +126,34 @@ enum Flow {
     Return,
 }
 
+/// An interactive control on a figure: a slider, edit box, pop-up menu, push button or label,
+/// made with `uicontrol`. Its state lives here (not in the handle) so `get` and `set` act on
+/// one shared thing, the way MATLAB handles do.
+#[derive(Clone, Debug)]
+pub struct Control {
+    /// slider, edit, popupmenu, pushbutton, checkbox, text.
+    pub style: String,
+    /// Normalized place in the figure [x, y, w, h]; y grows upward.
+    pub pos: [f64; 4],
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    /// An edit box keeps its text here (one string); a pop-up its items; a label its text.
+    pub strings: Vec<String>,
+    /// What to run when it changes or is clicked.
+    pub callback: Option<Value>,
+    pub figure: usize,
+    pub visible: bool,
+}
+
+/// A running script's workspace, kept alive while its interactive figure is open so the
+/// controls' callbacks can read and change it.
+#[derive(Clone, Debug, Default)]
+pub struct LiveScope {
+    pub vars: BTreeMap<String, Value>,
+    pub nested: HashMap<String, Rc<FuncDef>>,
+}
+
 pub struct Interp {
     pub vars: BTreeMap<String, Value>,
     /// Functions defined in scripts, by name.
@@ -127,6 +161,10 @@ pub struct Interp {
     /// While a function with nested functions runs, the nested ones visible to it, so they can
     /// call each other and share their parent's variables. One frame per active such function.
     pub(crate) nested_fns: Vec<HashMap<String, Rc<FuncDef>>>,
+    /// Interactive controls made by the current script (by index, which is the handle's id).
+    pub controls: Vec<Control>,
+    /// The workspace kept alive for the open interactive figure's callbacks.
+    pub live_scope: Option<LiveScope>,
     pub out: String,
     pub figures: Vec<Figure>,
     /// `hold on`: the next `plot` adds to the current axes.
@@ -200,6 +238,8 @@ impl Interp {
             vars: BTreeMap::new(),
             functions: HashMap::new(),
             nested_fns: Vec::new(),
+            controls: Vec::new(),
+            live_scope: None,
             out: String::new(),
             figures: Vec::new(),
             hold: false,
@@ -234,6 +274,10 @@ impl Interp {
         {
             let f = self.functions.get(&first).cloned().ok_or("the function was not kept")?;
             if f.params.is_empty() {
+                // A fresh interactive figure replaces any controls and live workspace left by
+                // an earlier one.
+                self.controls.clear();
+                self.live_scope = None;
                 self.call_user(&f, Vec::new(), 0)?;
             }
             return Ok(());
@@ -844,11 +888,17 @@ impl Interp {
         if has_nested {
             self.nested_fns.push(f.nested.iter().map(|g| (g.name.clone(), Rc::new(g.clone()))).collect());
         }
+        let controls_before = self.controls.iter().filter(|c| c.callback.is_some()).count();
         let r = self.block(&f.body);
         if has_nested {
             self.nested_fns.pop();
         }
         let local = std::mem::replace(&mut self.vars, saved);
+        // If the function set up controls with callbacks, keep its workspace alive for them.
+        if self.controls.iter().filter(|c| c.callback.is_some()).count() > controls_before {
+            let nested = f.nested.iter().map(|g| (g.name.clone(), Rc::new(g.clone()))).collect();
+            self.live_scope = Some(LiveScope { vars: local.clone(), nested });
+        }
         self.depth -= 1;
         r.map_err(|e| format!("in {}: {e}", f.name))?;
         let mut outs = Vec::new();
@@ -863,6 +913,28 @@ impl Interp {
             }
         }
         Ok(outs)
+    }
+
+    /// Runs the callback of control `id` (a slider moved, a button clicked…) over the figure's
+    /// live workspace, then keeps that workspace for the next change. Returns what it printed.
+    pub fn fire_control(&mut self, id: usize) -> R<()> {
+        let Some(cb) = self.controls.get(id).and_then(|c| c.callback.clone()) else { return Ok(()) };
+        let fig = self.controls[id].figure;
+        let Some(live) = self.live_scope.take() else { return Ok(()) };
+        let saved_vars = std::mem::replace(&mut self.vars, live.vars);
+        let saved_nested = std::mem::take(&mut self.nested_fns);
+        self.nested_fns.push(live.nested);
+        let saved_fig = self.current_fig;
+        self.current_fig = Some(fig);
+        self.steps = 0;
+        let empty = Value::Struct(Box::new(Fields::new()));
+        let r = self.call_value(&cb, vec![empty.clone(), empty], 0);
+        self.current_fig = saved_fig;
+        let vars = std::mem::replace(&mut self.vars, saved_vars);
+        let nested = self.nested_fns.pop().unwrap_or_default();
+        self.nested_fns = saved_nested;
+        self.live_scope = Some(LiveScope { vars, nested });
+        r.map(|_| ())
     }
 
     /// Calls a nested function: its parameters and outputs are its own, every other variable is

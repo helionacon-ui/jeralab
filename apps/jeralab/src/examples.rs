@@ -895,6 +895,34 @@ mod tests {
     }
 
     #[test]
+    fn dibujo_pos_sliders_move_the_arm() {
+        let src = ROBOT_PROGRAMS.iter().find(|p| p.name == "dibujo_pos").unwrap().source;
+        let mut it = Interp::new();
+        it.input_answers = ["1", "1", "30", "45"].iter().map(ToString::to_string).collect();
+        it.run(src).unwrap();
+        // The sliders for the two angles, with their callback, and a live workspace behind them.
+        let sliders: Vec<usize> = it.controls.iter().enumerate().filter(|(_, c)| c.style == "slider").map(|(i, _)| i).collect();
+        assert_eq!(sliders.len(), 2);
+        assert!(it.controls[sliders[0]].callback.is_some() && it.live_scope.is_some());
+        let drawing = |it: &Interp| -> Vec<(u64, u64)> {
+            it.figures[0]
+                .axes
+                .iter()
+                .flat_map(|(_, a)| a.series.iter())
+                .flat_map(|s| s.x.iter().zip(&s.y))
+                .map(|(x, y)| (x.to_bits(), y.to_bits()))
+                .collect()
+        };
+        let before = drawing(&it);
+        // Move the first angle to 0 degrees and fire its slider: the drawing and the angle box
+        // below it follow.
+        it.controls[sliders[0]].value = 0.0;
+        it.fire_control(sliders[0]).unwrap();
+        assert!(it.controls.iter().any(|c| c.strings.first().is_some_and(|t| t == "0.00")));
+        assert_ne!(drawing(&it), before, "the arm did not move");
+    }
+
+    #[test]
     fn an_example_as_a_script_runs_too() {
         let mut it = Interp::new();
         it.run(&SUBJECTS[0].examples[0].script()).unwrap();

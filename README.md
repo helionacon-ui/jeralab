@@ -36,8 +36,11 @@ Escribe `help` en la consola para ver las más de 400 funciones.
 Copia el `.m` a `Documentos/JeraLab` de la tablet o el móvil (por cable USB, o con la app de archivos) y aparece en «Carpeta actual». Se leen los
 archivos guardados en UTF-8 o en la codificación antigua de Windows, con sus saltos de línea, y un script puede llamar a funciones guardadas en
 otros `.m` de la misma carpeta. En Ejemplos → Sistemas robotizados hay doce programas completos de la asignatura (cinemática directa e inversa,
-jacobiana simbólica, cadenas de transformaciones, interpoladores y trayectorias), que piden sus datos al ejecutarse. El menú MODELO trae 22
-modelos de bloques de ejemplo.
+jacobiana simbólica, cadenas de transformaciones, interpoladores y trayectorias), que piden sus datos al ejecutarse; uno, `dibujo_pos`, trae
+deslizadores y un desplegable que mueven el brazo en la figura. El menú MODELO trae 22 modelos de bloques de ejemplo.
+
+Las figuras admiten controles interactivos (`uicontrol`): deslizadores, desplegables (`popupmenu`), botones y casillas con su `Callback`, que al
+cambiar ejecutan su función y redibujan. Los cuadros `edit` muestran su valor (todavía no se teclea en ellos).
 
 ## Descargar
 
@@ -60,7 +63,7 @@ ahí scripts `.m`.
 - Linealizar un modelo de bloques (`linmod`).
 - Abrir modelos de otros programas de diagramas de bloques y archivos `.mat` binarios: el formato de los modelos es propio (JSON).
 - Elegir archivos con el selector de Android: se usa la carpeta `Documentos/JeraLab`.
-- Controles en las figuras (`uicontrol`: deslizadores, botones): un programa que los use sigue sin ellos, con un aviso, y dibuja el estado inicial. Las funciones anidadas sí funcionan.
+- Escribir en los cuadros de texto de una figura (`uicontrol 'edit'`): muestran su valor, pero aún no se teclea en ellos; los deslizadores y el desplegable sí mueven el dibujo.
 - Herramientas interactivas (`sisotool`, `pidTuner`, pinchar en `rlocfind`), dinámica de robots, arrays de 3 dimensiones, curvas de nivel y guardar figuras en archivo.
 
 Ya no son límites: matrices simbólicas, complejos en expresiones simbólicas, `tf` de varias entradas y salidas (se guarda en `ss`), retardos dentro de un lazo (se aproximan por Padé, con aviso) e `input` (la app pregunta en un cuadro).

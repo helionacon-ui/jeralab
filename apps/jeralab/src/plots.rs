@@ -5,7 +5,7 @@ use egui::{Color32, Id, RichText};
 use jeralab_engine::mlang::interp::{Axes, Figure, LineStyle, Series};
 
 use crate::icons::{self, Icon};
-use crate::{App, plot, theme};
+use crate::{App, EntryKind, plot, theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PlotId {
@@ -182,7 +182,7 @@ impl App {
                     }
                     ax.series.push(s);
                 }
-                Some(Figure { rows: 1, cols: 1, axes: vec![(0, ax)], current: 0, title: String::new() })
+                Some(Figure { rows: 1, cols: 1, axes: vec![(0, ax)], current: 0, title: String::new(), control_ids: Vec::new(), axes_pos: None })
             }
         }
     }
@@ -218,6 +218,18 @@ impl App {
             });
             height -= ui.cursor().top() - before;
         }
+        // The interactive controls (sliders, menus, buttons) of a figure sit above its plot.
+        if let PlotId::Figure(k) = id
+            && !source.control_ids.is_empty()
+        {
+            let before = ui.cursor().top();
+            egui::Frame::new().fill(pal.chrome).corner_radius(4.0).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt(("controls", id)).max_height((height * 0.5).max(160.0)).show(ui, |ui| {
+                    self.figure_controls(ui, k);
+                });
+            });
+            height -= ui.cursor().top() - before;
+        }
         let set = self.plot_settings.get(&id).cloned().unwrap_or_default();
         let fig = styled(&source, &set);
         let chart_id = Id::unique((
@@ -232,6 +244,88 @@ impl App {
             egui::ScrollArea::vertical().id_salt(("fig", id)).auto_shrink([false, false]).show(ui, |ui| plot::figure(ui, chart_id, &fig, h));
         } else {
             plot::figure(ui, chart_id, &fig, h);
+        }
+    }
+
+    /// The interactive controls of figure `k`: sliders, pop-up menus, buttons and the boxes that
+    /// show the angles. Changing one runs its callback over the figure's live workspace, which
+    /// redraws the figure.
+    fn figure_controls(&mut self, ui: &mut egui::Ui, k: usize) {
+        let pal = theme::palette(false);
+        // Top-to-bottom, left-to-right, as placed in the figure (y grows upward in MATLAB).
+        let mut ids: Vec<usize> = self.interp.figures.get(k).map(|f| f.control_ids.clone()).unwrap_or_default();
+        ids.retain(|id| self.interp.controls.get(*id).is_some_and(|c| c.visible));
+        ids.sort_by(|a, b| {
+            let (ca, cb) = (&self.interp.controls[*a], &self.interp.controls[*b]);
+            cb.pos[1].total_cmp(&ca.pos[1]).then(ca.pos[0].total_cmp(&cb.pos[0]))
+        });
+        let mut fired: Option<usize> = None;
+        for id in ids {
+            let c = self.interp.controls[id].clone();
+            match c.style.as_str() {
+                "text" => {
+                    ui.label(RichText::new(c.strings.first().cloned().unwrap_or_default()).color(pal.text));
+                }
+                "slider" => {
+                    let mut v = c.value;
+                    let changed = ui.add(egui::Slider::new(&mut v, c.min..=c.max).clamping(egui::SliderClamping::Always)).changed();
+                    if changed {
+                        self.interp.controls[id].value = v;
+                        fired = Some(id);
+                    }
+                }
+                "popupmenu" => {
+                    let sel = (c.value as usize).saturating_sub(1).min(c.strings.len().saturating_sub(1));
+                    let current = c.strings.get(sel).cloned().unwrap_or_default();
+                    egui::ComboBox::from_id_salt(("popup", id)).selected_text(current).show_ui(ui, |ui| {
+                        for (i, item) in c.strings.iter().enumerate() {
+                            if ui.selectable_label(i == sel, item).clicked() && i != sel {
+                                self.interp.controls[id].value = (i + 1) as f64;
+                                fired = Some(id);
+                            }
+                        }
+                    });
+                }
+                "pushbutton" | "togglebutton" => {
+                    if ui.button(c.strings.first().cloned().unwrap_or_else(|| "Botón".into())).clicked() {
+                        fired = Some(id);
+                    }
+                }
+                "checkbox" | "radiobutton" => {
+                    let mut on = c.value != 0.0;
+                    if ui.checkbox(&mut on, c.strings.first().cloned().unwrap_or_default()).changed() {
+                        self.interp.controls[id].value = f64::from(u8::from(on));
+                        fired = Some(id);
+                    }
+                }
+                // Edit boxes show their value (the sliders drive them); not typed into here yet.
+                _ => {
+                    let text = c.strings.first().cloned().unwrap_or_default();
+                    egui::Frame::new()
+                        .fill(Color32::WHITE)
+                        .stroke(egui::Stroke::new(1.0, pal.header))
+                        .corner_radius(3.0)
+                        .inner_margin(egui::Margin::symmetric(6, 3))
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(if text.is_empty() { " " } else { &text }).monospace().color(pal.text))
+                                    .selectable(true),
+                            );
+                        });
+                }
+            }
+        }
+        if let Some(id) = fired {
+            match self.interp.fire_control(id) {
+                Ok(()) => {
+                    let out = self.interp.take_output();
+                    if !out.trim().is_empty() {
+                        self.log(EntryKind::Output, out);
+                    }
+                }
+                Err(e) => self.say(App::error_text(&e, false), true),
+            }
+            ui.ctx().request_repaint();
         }
     }
 

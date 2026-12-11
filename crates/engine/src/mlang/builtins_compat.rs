@@ -64,6 +64,17 @@ fn handle_with(class: &str, props: Vec<(String, Value)>) -> Value {
     Value::Struct(Box::new(f))
 }
 
+/// The control id a uicontrol handle carries, if any.
+fn control_id(v: &Value) -> Option<usize> {
+    match v {
+        Value::Struct(f) => match f.get("__id") {
+            Some(Value::Num(m)) if !m.is_empty() => Some(m.data[0] as usize),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn handle_class(v: &Value) -> Option<&str> {
     match v {
         Value::Struct(f) => match f.get("class__") {
@@ -239,6 +250,60 @@ fn line(x: Vec<f64>, y: Vec<f64>, color: Option<char>) -> Series {
     Series { x, y, label: None, color, dashed: false, marker: None, line: true, style: Default::default(), guide: false, rgb: None, width: None }
 }
 
+/// A `'Position', [x y w h]` pair among the arguments.
+fn named_pos(args: &[Value]) -> Option<[f64; 4]> {
+    let v = args.windows(2).find(|w| matches!(&w[0], Value::Str(k) if k == "Position")).map(|w| &w[1])?;
+    match v {
+        Value::Num(m) if m.len() == 4 => Some([m.data[0], m.data[1], m.data[2], m.data[3]]),
+        _ => None,
+    }
+}
+
+/// `get`/`set` on a control, acting on its entry in `it.controls`.
+fn control_get_set(it: &mut Interp, name: &str, id: usize, args: &[Value]) -> R<Vec<Value>> {
+    if name == "get" {
+        let prop = arg_str(args, 1).unwrap_or_default();
+        let c = it.controls.get(id).ok_or("get: the control no longer exists")?;
+        return Ok(vec![match prop.as_str() {
+            "Value" => Value::scalar(c.value),
+            "Min" => Value::scalar(c.min),
+            "Max" => Value::scalar(c.max),
+            "Style" => Value::Str(c.style.clone()),
+            "String" if c.style == "popupmenu" => cell_of(c.strings.iter().cloned().map(Value::Str).collect(), true),
+            "String" => Value::Str(c.strings.first().cloned().unwrap_or_default()),
+            _ => Value::Str(String::new()),
+        }]);
+    }
+    // set(h, prop, val, prop, val, …)
+    for pair in args[1..].chunks(2) {
+        let [Value::Str(prop), v] = pair else { continue };
+        let Some(c) = it.controls.get_mut(id) else { continue };
+        match prop.as_str() {
+            "Value" => {
+                if let Value::Num(m) = v
+                    && let Some(x) = m.data.first()
+                {
+                    c.value = *x;
+                }
+            }
+            "Min" => {
+                if let Value::Num(m) = v {
+                    c.min = m.data.first().copied().unwrap_or(c.min);
+                }
+            }
+            "Max" => {
+                if let Value::Num(m) = v {
+                    c.max = m.data.first().copied().unwrap_or(c.max);
+                }
+            }
+            "String" => c.strings = text_items(v),
+            "Visible" => c.visible = !matches!(v, Value::Str(s) if s == "off"),
+            _ => {}
+        }
+    }
+    Ok(Vec::new())
+}
+
 pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Option<R<Vec<Value>>> {
     // plot(ax, …), grid(ax, 'on'): there is one set of axes at a time, so the handle is dropped.
     if ON_AXES.contains(&name)
@@ -256,23 +321,13 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Option<
                 .map(|_| if nout > 0 { vec![handle("figure")] } else { Vec::new() }),
         );
     }
-    if matches!(name, "set" | "get") && args.first().is_some_and(|a| handle_class(a).is_some()) {
-        if name == "get" {
-            // A control keeps the value it was made with (sliders can't move here, so it stays).
-            let prop = arg_str(args, 1).unwrap_or_default();
-            if let Some(Value::Struct(fields)) = args.first() {
-                if let Some(v) = fields.get(&prop) {
-                    return Some(Ok(vec![v.clone()]));
-                }
-                // Sensible empties, so a read of an unset property doesn't stop the program.
-                return Some(Ok(vec![match prop.as_str() {
-                    "Value" | "Min" => Value::scalar(0.0),
-                    "Max" => Value::scalar(1.0),
-                    _ => Value::Str(String::new()),
-                }]));
-            }
+    if matches!(name, "set" | "get") && args.first().is_some_and(|a| control_id(a).is_some() || handle_class(a).is_some()) {
+        // A control's value lives in it.controls, so get and set act on the same thing.
+        if let Some(id) = args.first().and_then(control_id) {
+            return Some(control_get_set(it, name, id, args));
         }
-        return Some(Ok(Vec::new()));
+        // Figures and axes keep nothing here.
+        return Some(if name == "get" { Ok(vec![Value::Str(String::new())]) } else { Ok(Vec::new()) });
     }
     if matches!(name, "delete" | "close" | "uistack" | "uiwait" | "waitfor") && args.first().is_some_and(|a| handle_class(a).is_some()) {
         return Some(Ok(Vec::new()));
@@ -396,6 +451,12 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
             if it.current_fig.is_none() {
                 super::builtins_more::call(it, "figure", &[], 0).unwrap_or(Ok(Vec::new()))?;
             }
+            if let Some(pos) = named_pos(args)
+                && let Some(k) = it.current_fig
+                && let Some(fig) = it.figures.get_mut(k)
+            {
+                fig.axes_pos = Some(pos);
+            }
             Ok(vec![handle("axes")])
         }
         "gcf" => Ok(vec![handle("figure")]),
@@ -409,21 +470,35 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
             Ok(Vec::new())
         }
         "uicontrol" => {
-            // Its properties are kept so get(h, 'Value') and get(h, 'String') read them back,
-            // but a slider or button can't be operated here: the program draws its first state.
-            let mut props = Vec::new();
-            for pair in args.chunks(2) {
-                if let [Value::Str(key), v] = pair
-                    && matches!(key.as_str(), "Style" | "String" | "Value" | "Min" | "Max")
-                {
-                    props.push((key.clone(), v.clone()));
-                }
+            use crate::mlang::interp::Control;
+            if it.current_fig.is_none() {
+                super::builtins_more::call(it, "figure", &[], 0).unwrap_or(Ok(Vec::new()))?;
             }
-            let style = props.iter().find(|(k, _)| k == "Style").map(|(_, v)| v.to_string()).unwrap_or_default();
-            if matches!(style.as_str(), "slider" | "pushbutton" | "popupmenu" | "checkbox" | "radiobutton" | "togglebutton") {
-                crate::control::warn(format!("uicontrol: a '{style}' on a figure can't be operated here; the drawing shows its initial state"));
+            let figure = it.current_fig.unwrap_or(0);
+            let named = |key: &str| args.windows(2).find(|w| matches!(&w[0], Value::Str(k) if k == key)).map(|w| w[1].clone());
+            let num = |key: &str, d: f64| named(key).and_then(|v| if let Value::Num(m) = v { m.data.first().copied() } else { None }).unwrap_or(d);
+            let style = named("Style").map(|v| v.to_string()).unwrap_or_else(|| "pushbutton".into());
+            let strings = named("String").map(|v| text_items(&v)).unwrap_or_default();
+            let ctrl = Control {
+                style,
+                pos: named_pos(args).unwrap_or([0.0, 0.0, 0.1, 0.05]),
+                value: num("Value", num("Min", 0.0)),
+                min: num("Min", 0.0),
+                max: num("Max", 1.0),
+                strings,
+                callback: named("Callback").filter(|v| matches!(v, Value::Func(_))),
+                figure,
+                visible: !matches!(named("Visible"), Some(Value::Str(s)) if s == "off"),
+            };
+            let id = it.controls.len();
+            it.controls.push(ctrl);
+            if let Some(fig) = it.figures.get_mut(figure) {
+                fig.control_ids.push(id);
             }
-            Ok(vec![handle_with("uicontrol", props)])
+            let mut f = Fields::new();
+            f.insert("class__".into(), Value::Str("uicontrol".into()));
+            f.insert("__id".into(), Value::scalar(id as f64));
+            Ok(vec![Value::Struct(Box::new(f))])
         }
         "inputdlg" => {
             // The questions of the dialog are asked one by one, as input(…, 's') does.
