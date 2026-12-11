@@ -578,7 +578,7 @@ impl App {
                 ui.label(RichText::new("Ahora mismo guardo en una carpeta privada que el PC no ve.").color(pal.text));
                 ui.label(
                     RichText::new(
-                        "Para usar Documentos/JeraLab (visible desde el PC y la app Archivos): Ajustes → Aplicaciones → JeraLab → Permisos → «Archivos» o «Acceso a todos los archivos», actívalo y vuelve aquí.",
+                        "Para usar Documentos/JeraLab (visible desde el PC y la app Archivos): Ajustes > Aplicaciones > JeraLab > Permisos > «Archivos» o «Acceso a todos los archivos», actívalo y vuelve aquí.",
                     )
                     .small()
                     .color(pal.text_dim),

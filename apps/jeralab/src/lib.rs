@@ -274,6 +274,11 @@ impl App {
             self.run_editor();
             self.page = Page::Commands;
         }
+        // Force the "no file access yet" banner, to see it without a device.
+        if let Ok(docs) = std::env::var("JERALAB_PENDING") {
+            self.set_pending_documents(std::path::PathBuf::from(docs));
+            self.page = Page::Files;
+        }
     }
     #[cfg(target_os = "android")]
     fn run_startup_env(&mut self) {}
