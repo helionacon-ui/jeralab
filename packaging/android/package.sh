@@ -2,6 +2,7 @@
 # Builds JeraLab for Android into dist/:
 #   jeramath-<version>-<build>-android-aarch64.apk   (Galaxy A54, Galaxy Tab S9 FE, other ARM64)
 #   jeramath-<version>-<build>-android-x86_64.apk    (the emulator)
+#   jeramath-<version>-<build>-android.aab           (the bundle to upload to Google Play)
 # <build> is bNN-<commit> on CI (NN = the run number) or local-<commit>, so every build has its
 # own file name and the app shows the same label in Ayuda.
 #
@@ -53,6 +54,8 @@ fi
 gradle_task="assembleRelease"
 [[ "$profile" != "release" ]] && gradle_task="assembleDebug"
 (cd "$here" && gradle --no-daemon -PappVersion="$version" ":app:$gradle_task")
+# A release build also makes the Android App Bundle (.aab) that Google Play takes.
+[[ "$profile" == "release" ]] && (cd "$here" && gradle --no-daemon -PappVersion="$version" ":app:bundleRelease")
 
 # 4. Named by version and processor.
 mkdir -p "$dist"
@@ -62,4 +65,13 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
     apk="$(ls "$here/app/build/outputs/apk/$kind/"*"$abi"*.apk | head -1)"
     cp "$apk" "$dist/jeramath-$label-android-$arch.apk"
 done
-(cd "$dist" && sha256sum jeramath-*-android-*.apk | tee SHA256SUMS-android.txt)
+if [[ "$profile" == "release" ]]; then
+    aab="$(ls "$here/app/build/outputs/bundle/release/"*.aab | head -1)"
+    cp "$aab" "$dist/jeramath-$label-android.aab"
+fi
+(
+    cd "$dist"
+    files=(jeramath-*-android-*.apk)
+    [[ "$profile" == "release" ]] && files+=(jeramath-*-android.aab)
+    sha256sum "${files[@]}" | tee SHA256SUMS-android.txt
+)
