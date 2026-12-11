@@ -300,6 +300,9 @@ impl App {
             if big(ui, Icon::Help, "Ayuda").clicked() {
                 self.dialog = Some(Dialog::Help);
             }
+            if big(ui, Icon::Settings, "Ajustes").clicked() {
+                self.dialog = Some(Dialog::Settings);
+            }
         });
     }
 
@@ -409,6 +412,9 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("?").clicked() {
                     self.dialog = Some(Dialog::Help);
+                }
+                if ui.small_button("⚙").on_hover_text("Ajustes").clicked() {
+                    self.dialog = Some(Dialog::Settings);
                 }
                 if ui.small_button("Ejemplos").clicked() {
                     self.dialog = Some(Dialog::Examples { subject: 0, example: 0 });

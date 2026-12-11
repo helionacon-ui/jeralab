@@ -135,6 +135,7 @@ pub(crate) enum Dialog {
     },
     ConfirmNewModel,
     Help,
+    Settings,
     /// The full command reference, inside the app: the current search text.
     Reference {
         query: String,
@@ -993,22 +994,33 @@ impl App {
                         None => next = Some(Dialog::Examples { subject: sj, example: ex }),
                     }
                 }
+                Dialog::Settings => {
+                    let pal = theme::palette(false);
+                    ui.heading("Ajustes");
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new("Tema").strong());
+                    ui.label(egui::RichText::new("Claro para el día, oscuro para la noche. Se recuerda entre sesiones.").small().color(pal.text_dim));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let dark = theme::dark_mode();
+                        if ui.selectable_label(!dark, "  ☀  Claro  ").clicked() {
+                            theme::set_dark(false);
+                        }
+                        if ui.selectable_label(dark, "  🌙  Oscuro  ").clicked() {
+                            theme::set_dark(true);
+                        }
+                    });
+                    ui.add_space(14.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                    if ui.button("Cerrar").clicked() {
+                        keep = false;
+                    }
+                }
                 Dialog::Help => {
                     let pal = theme::palette(false);
                     ui.heading("Ayuda");
                     ui.label(egui::RichText::new(format!("JeraMath {} · build {}", env!("CARGO_PKG_VERSION"), BUILD)).small().color(pal.text_dim));
-                    // Theme: light or dark.
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Tema:");
-                        let dark = theme::dark_mode();
-                        if ui.selectable_label(!dark, "☀ Claro").clicked() {
-                            theme::set_dark(false);
-                        }
-                        if ui.selectable_label(dark, "🌙 Oscuro").clicked() {
-                            theme::set_dark(true);
-                        }
-                    });
                     // Ask about a command, like MATLAB's help: type a name, see how it is used.
                     ui.add_space(4.0);
                     ui.label(egui::RichText::new("Pregunta por un comando (como «help» en MATLAB):").strong());
