@@ -1,13 +1,32 @@
-# First look: what the app shows when it opens, upright and lying down, and what a tap on the
-# middle of the screen and some typing do.
+# Tablet, lying down: commands with the keyboard up, a plot, examples, blocks, editor, upright.
 shot arranque
-rotate 1
-shot apaisado
-tap 0.5 0.5
-shot toque-centro
-text x=2+3
-shot texto
+tap 0.30 0.32
+sleep 2
+shot teclado
+text G=tf(1,[1,2,1])
+shot escrito
 key 66
-shot intro
+sleep 2
+shot funcion-de-transferencia
+text step(G)
+key 66
+sleep 3
+shot escalon-con-teclado
+back
+sleep 2
+shot escalon-sin-teclado
+tap 0.56 0.12
+sleep 2
+shot ejemplos
+back
+sleep 1
+tap 0.44 0.12
+sleep 2
+shot modelo-de-bloques
+tap 0.39 0.12
+sleep 2
+shot editor
 rotate 0
 shot vertical
+rotate 1
+shot apaisado-de-vuelta

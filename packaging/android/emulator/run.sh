@@ -22,18 +22,13 @@ adb logcat -c
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 25
 
-rot=0
 size() { # width height, as the screen is turned now
-  local s
-  s=$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')
-  local w=${s%x*} h=${s#*x}
-  local natural_landscape=0
-  [ "$w" -gt "$h" ] && natural_landscape=1
-  if [ "$rot" != "$natural_landscape" ]; then echo "$h $w"; else echo "$w $h"; fi
+  adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | head -1 | sed 's/cur=//; s/x/ /'
 }
 px() { awk -v f="$1" -v n="$2" 'BEGIN { printf "%d", f * n }'; }
 n=0
-while read -r cmd a b c d rest; do
+# The steps come on their own descriptor: adb reads the standard input.
+while read -r cmd a b c d rest <&3; do
   case "$cmd" in
     '' | '#'*) continue ;;
     shot)
@@ -60,8 +55,7 @@ while read -r cmd a b c d rest; do
     back) adb shell input keyevent 4; sleep 1 ;;
     sleep) sleep "$a" ;;
     rotate)
-      rot="$a"
-      read -r w h < <(rot=0 size)
+      read -r w h < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | sed 's/x/ /')
       # user_rotation counts quarter turns from the natural position of the device.
       if [ "$w" -gt "$h" ]; then turn=$((1 - a)); else turn="$a"; fi
       adb shell settings put system user_rotation "$turn"
@@ -69,7 +63,7 @@ while read -r cmd a b c d rest; do
       ;;
     *) echo "unknown step: $cmd" >&2 ;;
   esac
-done < "$steps"
+done 3< "$steps"
 
 {
   echo "profile: $profile"
