@@ -1126,6 +1126,7 @@ dependencies = [
  "eframe",
  "egui",
  "env_logger",
+ "image",
  "jeralab-engine",
  "log",
  "serde",

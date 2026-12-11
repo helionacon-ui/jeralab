@@ -153,7 +153,7 @@ REFERENCE = [
  ("uicontrol('Style', 'slider', …, 'Callback', @f)", "Deslizadores, desplegables (popupmenu), botones, casillas y cuadros 'edit' en la figura, con su llamada: al cambiarlos (o escribir en un 'edit' y pulsar Intro) se ejecuta f y se redibuja. get/set leen y cambian su valor."),
  ("function principal() … end", "Un archivo solo de funciones ejecuta la primera, como al pulsar Ejecutar en el escritorio."),
 ]),
-("Gráficas", "Cada figura se abre en su ventana (pestañas en el móvil). En «Ajustes» se cambian color, grosor y nombre de cada línea, límites, escala logarítmica, rejilla y títulos. Un bucle con cla/plot y pause (o drawnow) se guarda como animación y la figura la reproduce con un control de reproducir/pausar.", [
+("Gráficas", "Cada figura se abre en su ventana (pestañas en el móvil). En «Ajustes» se cambian color, grosor y nombre de cada línea, límites, escala logarítmica, rejilla y títulos. Un bucle con cla/plot y pause (o drawnow) se guarda como animación y la figura la reproduce con un control de reproducir/pausar. El botón «Guardar PNG» guarda la figura como imagen en la carpeta exportados, visible desde el PC. Al tocar la gráfica se lee el punto más cercano.", [
  ("plot(x, y)   plot(x, y, 'r--o')", "Línea. El estilo combina color (r g b k m c y), trazo (- -- : -.) y marcador (o x + * s d ^)."),
  ("plot(x1, y1, x2, y2, ...)", "Varias curvas a la vez."),
  ("plot(..., 'LineWidth', 2, 'Color', [1 0 0])", "Grosor y color."),

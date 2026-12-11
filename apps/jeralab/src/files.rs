@@ -133,6 +133,11 @@ impl Store {
         Ok(jeralab_engine::mlang::interp::decode_text(&bytes))
     }
 
+    /// Where a figure PNG goes: the exports folder, so it shows next to the CSVs.
+    pub fn image_path(&self, name: &str) -> PathBuf {
+        self.folder(Folder::Exports).join(format!("{}.png", clean_name(name)))
+    }
+
     pub fn write(&self, f: Folder, name: &str, text: &str) -> Result<PathBuf, String> {
         let p = self.path(f, name);
         if let Some(dir) = p.parent() {

@@ -23,6 +23,7 @@ path = "src/preview.rs"
 
 [dependencies]
 jeralab-engine = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png"] }
 egui = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true }

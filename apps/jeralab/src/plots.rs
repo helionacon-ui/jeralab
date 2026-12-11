@@ -214,6 +214,9 @@ impl App {
             if matches!(id, PlotId::Scope(_)) && icons::wide(ui, Icon::Run, "Simular", false).clicked() {
                 self.simulate();
             }
+            if icons::wide(ui, Icon::Save, "Guardar PNG", false).on_hover_text("Guarda la figura como imagen en «exportados»").clicked() {
+                self.save_plot_png = Some(id);
+            }
             ui.label(RichText::new("Toca la gráfica para leer valores").small().color(pal.text_dim));
         });
         let mut height = height - 34.0;
@@ -276,11 +279,38 @@ impl App {
             set.y.range().map(|r| (r.0.to_bits(), r.1.to_bits())),
         ));
         let h = height.max(180.0);
-        if fig.axes.len() > 1 {
-            egui::ScrollArea::vertical().id_salt(("fig", id)).auto_shrink([false, false]).show(ui, |ui| plot::figure(ui, chart_id, &fig, h));
+        let plot_rect = if fig.axes.len() > 1 {
+            egui::ScrollArea::vertical()
+                .id_salt(("fig", id))
+                .auto_shrink([false, false])
+                .show(ui, |ui| ui.scope(|ui| plot::figure(ui, chart_id, &fig, h)).response.rect)
+                .inner
         } else {
-            plot::figure(ui, chart_id, &fig, h);
+            ui.scope(|ui| plot::figure(ui, chart_id, &fig, h)).response.rect
+        };
+        if self.save_plot_png == Some(id) {
+            self.save_plot_png = None;
+            self.request_plot_png(ui.ctx(), id, plot_rect);
         }
+    }
+
+    /// Asks the backend for the window pixels, crops them to the plot and writes a PNG.
+    fn request_plot_png(&mut self, ctx: &egui::Context, id: PlotId, rect: egui::Rect) {
+        let ppp = ctx.pixels_per_point();
+        let px = |v: f32| (v * ppp).round().max(0.0) as usize;
+        let (x, y, w, h) = (px(rect.min.x), px(rect.min.y), px(rect.width()), px(rect.height()));
+        let name = match id {
+            PlotId::Figure(k) => format!("figura_{}", k + 1),
+            PlotId::Scope(_) => format!("{}_osciloscopio", self.diagram.name),
+        };
+        let path = self.store.image_path(&name);
+        let out = self.png_out.clone();
+        ctx.request_screenshot(move |img| {
+            let r = save_region_png(&img, [x, y, w, h], &path);
+            if let Ok(mut g) = out.lock() {
+                *g = Some(r.map(|()| path));
+            }
+        });
     }
 
     /// The interactive controls of figure `k`: sliders, pop-up menus, buttons and the boxes that
@@ -555,6 +585,26 @@ fn settings_ui(ui: &mut egui::Ui, set: &mut PlotSettings, source: &Figure) {
     if ui.button("Restablecer ajustes").clicked() {
         *set = PlotSettings { view: set.view + 1, ..Default::default() };
     }
+}
+
+/// Crops the window pixels to `[x, y, w, h]` and writes them as a PNG.
+fn save_region_png(img: &egui::ColorImage, [x, y, w, h]: [usize; 4], path: &std::path::Path) -> Result<(), String> {
+    let [iw, ih] = img.size;
+    let (w, h) = (w.min(iw.saturating_sub(x)), h.min(ih.saturating_sub(y)));
+    if w == 0 || h == 0 {
+        return Err("la figura no tiene tamaño".into());
+    }
+    let mut buf = Vec::with_capacity(w * h * 4);
+    for row in y..y + h {
+        for col in x..x + w {
+            let c = img.pixels[row * iw + col];
+            buf.extend_from_slice(&[c.r(), c.g(), c.b(), 255]);
+        }
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    image::save_buffer(path, &buf, w as u32, h as u32, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

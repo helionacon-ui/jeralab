@@ -21,6 +21,7 @@ pub mod theme;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use egui::{Id, RichText, Vec2};
 use jeralab_engine::diagram::{self, Diagram};
@@ -194,6 +195,10 @@ pub struct App {
     pub(crate) fig_edit_bufs: HashMap<usize, String>,
     /// Animation state of a figure that has frames: (current frame, playing, frame count).
     pub(crate) anim: HashMap<PlotId, (usize, bool, usize)>,
+    /// Where a figure PNG save landed (set by the screenshot callback, read on the next frame).
+    pub(crate) png_out: Arc<Mutex<Option<Result<PathBuf, String>>>>,
+    /// A figure the user asked to save as PNG, handled after it is drawn.
+    pub(crate) save_plot_png: Option<PlotId>,
     // Layout.
     pub(crate) page: Page,
     pub(crate) top_tab: TopTab,
@@ -257,6 +262,8 @@ impl App {
             fig_marks: Vec::new(),
             fig_edit_bufs: HashMap::new(),
             anim: HashMap::new(),
+            png_out: Arc::new(Mutex::new(None)),
+            save_plot_png: None,
             page: saved.page,
             top_tab: saved.top_tab,
             ribbon: Ribbon::Home,
@@ -866,6 +873,15 @@ impl eframe::App for App {
             self.touch = touch;
         }
         self.handle_back(ctx);
+        if let Some(done) = self.png_out.lock().ok().and_then(|mut g| g.take()) {
+            match done {
+                Ok(p) => {
+                    let shown = self.store.display(&p);
+                    self.say(format!("Figura guardada: {shown}"), false);
+                }
+                Err(e) => self.say(format!("No se pudo guardar la imagen: {e}"), true),
+            }
+        }
         let wants = ctx.egui_wants_keyboard_input();
         if wants != self.keyboard_shown {
             self.platform.soft_keyboard(wants);

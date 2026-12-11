@@ -37,7 +37,7 @@ Copia el `.m` a `Documentos/JeraLab` de la tablet o el móvil (por cable USB, o 
 archivos guardados en UTF-8 o en la codificación antigua de Windows, con sus saltos de línea, y un script puede llamar a funciones guardadas en
 otros `.m` de la misma carpeta. En Ejemplos → Sistemas robotizados hay doce programas completos de la asignatura (cinemática directa e inversa,
 jacobiana simbólica, cadenas de transformaciones, interpoladores y trayectorias), que piden sus datos al ejecutarse; uno, `dibujo_pos`, trae
-deslizadores y un desplegable que mueven el brazo en la figura. El menú MODELO trae 22 modelos de bloques de ejemplo. Las trayectorias por varios puntos usan `mstraj`, y un bucle con `cla`/`plot` y `pause` se reproduce como animación en la figura.
+deslizadores y un desplegable que mueven el brazo en la figura. El menú MODELO trae 22 modelos de bloques de ejemplo. Las trayectorias por varios puntos usan `mstraj`, y un bucle con `cla`/`plot` y `pause` se reproduce como animación en la figura. Cada figura se puede guardar como PNG (botón «Guardar PNG» → carpeta exportados) y, al tocarla, muestra el valor del punto más cercano.
 
 Las figuras admiten controles interactivos (`uicontrol`): deslizadores, desplegables (`popupmenu`), botones, casillas y cuadros de texto `edit` con
 su `Callback`; al cambiarlos (o escribir en un `edit` y pulsar Intro) se ejecuta su función y se redibuja. El editor comenta y descomenta las líneas
