@@ -47,6 +47,27 @@ impl Store {
         Self { root, shared: false }
     }
 
+    /// The user's files in a `JeraMath` folder inside the app's own storage (no permission needed,
+    /// which is what Google Play allows). On a device this is Android/data/<package>/files/JeraMath,
+    /// reachable over USB and, on Samsung, from «Mis archivos». Files from the old flat layout
+    /// (scripts/ directly under `base`) are moved into it once.
+    pub fn app_folder(base: &Path) -> Self {
+        let root = base.join("JeraMath");
+        if !root.exists() {
+            let has_old = [Folder::Diagrams, Folder::Scripts, Folder::Exports].iter().any(|f| base.join(f.dir()).is_dir());
+            if has_old && fs::create_dir_all(&root).is_ok() {
+                for f in [Folder::Diagrams, Folder::Scripts, Folder::Exports] {
+                    let (from, to) = (base.join(f.dir()), root.join(f.dir()));
+                    if from.is_dir() {
+                        fs::rename(&from, &to).ok();
+                    }
+                }
+            }
+        }
+        fs::create_dir_all(&root).ok();
+        Self { root, shared: false }
+    }
+
     /// The folder for the user's files: `JeraLab` inside the device's Documents when it can
     /// be written to, so the files show in the system's file manager and outlive the app; else
     /// `fallback`. What was in `fallback` is copied over, once.

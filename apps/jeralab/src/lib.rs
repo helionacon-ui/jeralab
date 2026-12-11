@@ -239,9 +239,6 @@ pub struct App {
     pub(crate) dialog: Option<Dialog>,
     platform: Box<dyn Platform>,
     keyboard_shown: bool,
-    /// On Android, the shared `Documents/JeraLab` folder to move to once the user grants access;
-    /// `None` when already there or not applicable.
-    pending_documents: Option<PathBuf>,
     styled_for: Option<bool>,
     pub(crate) touch: bool,
 }
@@ -319,7 +316,6 @@ impl App {
             keyboard_shown: false,
             styled_for: None,
             touch: cfg!(target_os = "android"),
-            pending_documents: None,
         };
         app.run_startup_env();
         app.undo_base = app.diagram.clone();
@@ -340,36 +336,9 @@ impl App {
             self.run_editor();
             self.page = Page::Commands;
         }
-        // Force the "no file access yet" banner, to see it without a device.
-        if let Ok(docs) = std::env::var("JERALAB_PENDING") {
-            self.set_pending_documents(std::path::PathBuf::from(docs));
-            self.page = Page::Files;
-        }
     }
     #[cfg(target_os = "android")]
     fn run_startup_env(&mut self) {}
-
-    /// On Android, the folder to save into once the user grants storage access.
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-    pub(crate) fn set_pending_documents(&mut self, documents: PathBuf) {
-        self.pending_documents = Some(documents);
-    }
-
-    /// Tries again to use Documents/JeraLab (after the user grants "all files access" in
-    /// Settings). If it is now writable, move there and bring across what was saved meanwhile.
-    pub(crate) fn retry_shared_storage(&mut self) {
-        if let Some(docs) = self.pending_documents.clone() {
-            let store = Store::in_documents(&docs, self.store.root.clone());
-            if store.shared {
-                self.interp.data_dir = Some(store.root.clone());
-                self.store = store;
-                self.pending_documents = None;
-                self.say("Listo: ahora guardo en Documentos/JeraLab, visible desde el PC", false);
-            } else {
-                self.say("Todavía no tengo acceso. Concede «Acceso a todos los archivos» y vuelve a intentarlo", true);
-            }
-        }
-    }
 
     /// Writes the bundled manual PDF to the files folder so the user can open it.
     pub(crate) fn save_manual(&mut self) {
@@ -1208,7 +1177,7 @@ help en la ventana de comandos lista todas: tf, zpk, ss, c2d, feedback, step, ls
 En «Ayuda» hay un buscador: escribe un comando (como help en MATLAB) y te dice cómo se usa. El botón «Guardar manual (PDF)» deja el manual completo en Documentos/JeraLab (exportados) para abrirlo con tu lector de PDF.
 
 ARCHIVOS
-Los scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en Documentos/JeraLab (carpetas scripts, diagramas y exportados): los ves con la app «Archivos» y desde el PC. Si copias ahí un .m hecho en otro sitio y no aparece, da permiso a la app: Ajustes → Aplicaciones → Acceso especial → Acceso a todos los archivos → JeraLab. save, load y csvread usan la carpeta Documentos/JeraLab.";
+Los scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en la carpeta de la app: Android/data/io.github.helionacon.jeralab/files/JeraMath (subcarpetas scripts, diagramas y exportados). En Samsung la ves en «Mis archivos» y desde el PC por USB; ahí puedes copiar un .m hecho en otro sitio y abrirlo en la app. save, load y csvread usan esa misma carpeta.";
 
 /// Insets in points from the content rect the system bars leave (pixels).
 fn insets(rect: [i32; 4], screen_px: [f32; 2], ppp: f32) -> [f32; 4] {
@@ -1334,32 +1303,15 @@ mod android {
     #[unsafe(no_mangle)]
     fn android_main(app: AndroidApp) {
         android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("JeraLab"));
-        // Shared storage the user can reach over USB, else the private folder.
+        // The app's own external storage (no permission needed, which is what Google Play allows):
+        // <storage>/Android/data/<package>/files, reachable over USB and, on Samsung, from «Mis
+        // archivos». The files go in a JeraMath folder inside it.
         let data_dir = app.external_data_path().or_else(|| app.internal_data_path()).unwrap_or_else(|| std::path::PathBuf::from("."));
-        // Documents/JeraLab on the shared storage, found from the app's own folder there
-        // (<storage>/Android/data/<package>/files).
-        let documents =
-            data_dir.ancestors().find(|p| p.file_name().is_some_and(|n| n == "Android")).and_then(|p| p.parent()).map(|p| p.join("Documents"));
-        // Try Documents/JeraLab; if the system blocks it (no "all files access" yet), stay in
-        // the private folder and remember Documents so the app can offer to move there.
-        let store = match &documents {
-            Some(d) => super::files::Store::in_documents(d, data_dir),
-            None => super::files::Store::new(data_dir),
-        };
-        let pending = documents.filter(|_| !store.shared);
+        let store = super::files::Store::app_folder(&data_dir);
         let settings = app.internal_data_path().map(|d| d.join("settings.ron"));
         let options = eframe::NativeOptions { android_app: Some(app.clone()), persistence_path: settings, ..Default::default() };
-        let result = eframe::run_native(
-            super::APP_ID,
-            options,
-            Box::new(move |cc| {
-                let mut jera = super::App::with_store(cc, Box::new(Activity(app)), store);
-                if let Some(docs) = pending {
-                    jera.set_pending_documents(docs);
-                }
-                Ok(Box::new(jera))
-            }),
-        );
+        let result =
+            eframe::run_native(super::APP_ID, options, Box::new(move |cc| Ok(Box::new(super::App::with_store(cc, Box::new(Activity(app)), store)))));
         if let Err(e) = result {
             log::error!("JeraLab stopped: {e}");
         }

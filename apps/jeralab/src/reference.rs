@@ -61,7 +61,7 @@ pub const REFERENCE: &[Section] = &[
             ("fprintf('%d %.2f %s\\n', a, b, c)", "Escribe con formato (%d entero, %f decimal, %e exponente, %g corto, %s texto)."),
             ("s = sprintf(...)   num2str(x)   mat2str(A)", "Lo mismo, a un texto."),
             ("x = input('texto: ')   input('...', 's')", "Pide un dato: la app lo pregunta en un cuadro. Con 's' lo deja como texto."),
-            ("save nombre   save nombre a b", "Guarda variables (matrices y textos) en Documentos/JeraLab."),
+            ("save nombre   save nombre a b", "Guarda variables (matrices y textos) en la carpeta JeraMath de la app."),
             ("load nombre", "Carga lo guardado con save, o una tabla de números en texto o CSV."),
             ("M = csvread('f.csv')   csvwrite('f.csv', M)", "Lee y escribe matrices en CSV. También readmatrix, writematrix, dlmread, dlmwrite."),
             ("tic   toc   t = toc", "Cronómetro."),
@@ -189,7 +189,7 @@ pub const REFERENCE: &[Section] = &[
     ),
     (
         "Compatibilidad con scripts de escritorio",
-        "Lo que usan los programas escritos en un ordenador además de las matemáticas. Un archivo .m copiado a Documentos/JeraLab (o a su carpeta scripts) aparece en «Carpeta actual»; puede llamar a funciones guardadas en otros .m de la misma carpeta.",
+        "Lo que usan los programas escritos en un ordenador además de las matemáticas. Un archivo .m copiado a la carpeta JeraMath de la app (o a su subcarpeta scripts) aparece en «Carpeta actual»; puede llamar a funciones guardadas en otros .m de la misma carpeta.",
         &[
             ("sind cosd tand asind acosd atand atan2d", "Trigonometría en grados."),
             ("strcmpi(a, b)   strncmp   startsWith   endsWith", "Comparar texto."),
