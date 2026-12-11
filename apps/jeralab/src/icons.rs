@@ -30,6 +30,8 @@ pub(crate) enum Icon {
     ModelFile,
     DataFile,
     NewModel,
+    /// The rune Jera, the app's mark.
+    Jera,
 }
 
 /// Draws `icon` inside `rect` (a square reads best). With `ink` the icon is one colour, for a
@@ -190,6 +192,16 @@ pub(crate) fn paint(painter: &Painter, icon: Icon, rect: Rect, ink: Option<Color
             boxed((0.56, 0.06), (0.94, 0.44), pal.icon_yellow_light);
             boxed((0.06, 0.56), (0.44, 0.94), pal.icon_green_light);
             plus(0.75, 0.75, green);
+        }
+        Icon::Jera => {
+            // Two angles that turn about each other, as on the app's icon.
+            let w = Stroke::new((s / 8.5).max(1.6), ink.unwrap_or(pal.accent));
+            for v in [[(0.549, 0.207), (0.314, 0.441), (0.461, 0.588)], [(0.539, 0.412), (0.686, 0.559), (0.451, 0.793)]] {
+                painter.add(Shape::line(pts(&v), w));
+                for end in [v[0], v[2]] {
+                    painter.circle_filled(p(end.0, end.1), w.width / 2.0, w.color);
+                }
+            }
         }
         Icon::History => {
             painter.circle_filled(r.center(), s * 0.42, paper);

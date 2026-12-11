@@ -2,7 +2,7 @@
 <resources>
     <!-- Android 15 draws apps under the system bars unless they opt out: a NativeActivity can't
          read the insets, so keep the classic layout where the bars don't cover the app. -->
-    <style name="OctaveCraft" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+    <style name="JeraLab" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/white</item>
         <item name="android:statusBarColor">#FFE9EDF5</item>
         <item name="android:navigationBarColor">#FFE9EDF5</item>

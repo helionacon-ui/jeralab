@@ -1,6 +1,6 @@
 name: Android
 
-# Tests, then the APKs (octavecraft-<version>-android-aarch64.apk for phones and tablets,
+# Tests, then the APKs (jeralab-<version>-android-aarch64.apk for phones and tablets,
 # -x86_64 for the emulator). Every push to main refreshes the «ultima» pre-release, so the
 # newest APK can be downloaded straight from the phone; a tag v* publishes a normal release.
 on:
@@ -80,7 +80,7 @@ jobs:
         run: packaging/android/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: octavecraft-android
+          name: jeralab-android
           path: |
             dist/*.apk
             dist/SHA256SUMS-android.txt
@@ -96,7 +96,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: octavecraft-android
+          name: jeralab-android
           path: dist
       - name: Rolling pre-release «ultima» (main)
         if: github.ref == 'refs/heads/main'
@@ -106,7 +106,7 @@ jobs:
         run: |
           gh release delete ultima --yes --cleanup-tag || true
           gh release create ultima dist/*.apk dist/SHA256SUMS-android.txt --prerelease \
-            --target "$GITHUB_SHA" --title "OctaveCraft (última compilación)" \
+            --target "$GITHUB_SHA" --title "JeraLab (última compilación)" \
             --notes "APK compilado automáticamente desde ${GITHUB_SHA::7}. En el Galaxy A54 o la Tab S9 FE descarga el archivo **-android-aarch64.apk**."
       - name: Release for a tag
         if: startsWith(github.ref, 'refs/tags/v')

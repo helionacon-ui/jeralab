@@ -1,6 +1,6 @@
 [package]
-name = "octavecraft"
-description = "OctaveCraft for Android phones and tablets: block diagrams, simulation and matrix scripts"
+name = "jeralab"
+description = "JeraLab for Android phones and tablets: block diagrams, simulation and matrix scripts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,16 +13,16 @@ publish = false
 unsafe_code = "deny"
 
 [lib]
-# cdylib: the liboctavecraft.so the APK's NativeActivity loads; rlib: the desktop preview and tests.
+# cdylib: the libjeralab.so the APK's NativeActivity loads; rlib: the desktop preview and tests.
 crate-type = ["cdylib", "rlib"]
-name = "octavecraft"
+name = "jeralab"
 
 [[bin]]
-name = "octavecraft-preview"
+name = "jeralab-preview"
 path = "src/preview.rs"
 
 [dependencies]
-octavecraft-engine = { workspace = true }
+jeralab-engine = { workspace = true }
 egui = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true }

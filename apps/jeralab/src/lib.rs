@@ -1,4 +1,4 @@
-//! OctaveCraft for Android phones and tablets (Galaxy A54, Galaxy Tab S9 FE…), with a desktop
+//! JeraLab for Android phones and tablets (Galaxy A54, Galaxy Tab S9 FE…), with a desktop
 //! preview of the same UI.
 //!
 //! The desktop is laid out as numerical-computing environments are: a **command window** with a
@@ -23,17 +23,17 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use egui::{Id, RichText, Vec2};
-use octavecraft_engine::diagram::{self, Diagram};
-use octavecraft_engine::mlang::Interp;
-use octavecraft_engine::sim::{self, SimResult};
+use jeralab_engine::diagram::{self, Diagram};
+use jeralab_engine::mlang::Interp;
+use jeralab_engine::sim::{self, SimResult};
 use serde::{Deserialize, Serialize};
 
 use canvas::Canvas;
 use files::{Folder, Store};
 use plots::{PlotId, PlotSettings};
 
-pub const APP_ID: &str = "OctaveCraft";
-const SAVE_KEY: &str = "octavecraft";
+pub const APP_ID: &str = "JeraLab";
+const SAVE_KEY: &str = "jeralab";
 
 /// What the shell can ask of the platform: on Android the activity, on the desktop nothing.
 pub trait Platform {
@@ -125,7 +125,7 @@ pub(crate) struct Pending {
     src: String,
     script: bool,
     answers: Vec<String>,
-    vars: std::collections::BTreeMap<String, octavecraft_engine::mlang::Value>,
+    vars: std::collections::BTreeMap<String, jeralab_engine::mlang::Value>,
 }
 
 /// What is kept between launches (besides files the user saved).
@@ -298,9 +298,9 @@ impl App {
         self.interp.input_answers = pending.answers.iter().cloned().collect();
         let result = self.interp.run(src);
         if let Err(e) = &result
-            && let Some(at) = e.find(octavecraft_engine::mlang::interp::INPUT_MARK)
+            && let Some(at) = e.find(jeralab_engine::mlang::interp::INPUT_MARK)
         {
-            let prompt = e[at + octavecraft_engine::mlang::interp::INPUT_MARK.len()..].to_string();
+            let prompt = e[at + jeralab_engine::mlang::interp::INPUT_MARK.len()..].to_string();
             self.interp.take_output();
             self.console.truncate(console_len);
             self.interp.vars = pending.vars.clone().into_iter().collect();
@@ -752,7 +752,7 @@ FUNCIONES
 help en la ventana de comandos lista todas: tf, zpk, ss, c2d, feedback, step, lsim, bode, margin, nyquist, rlocus, pzmap, place, lqr, laplace, ztrans, ode45, eig, roots, plot, subplot…
 
 ARCHIVOS
-Los scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en Documentos/OctaveCraft (carpetas scripts, diagramas y exportados): los ves con la app «Archivos» y desde el PC. Si copias ahí un .m hecho en otro sitio y no aparece, da permiso a la app: Ajustes → Aplicaciones → Acceso especial → Acceso a todos los archivos → OctaveCraft. save, load y csvread usan la carpeta Documentos/OctaveCraft.";
+Los scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en Documentos/JeraLab (carpetas scripts, diagramas y exportados): los ves con la app «Archivos» y desde el PC. Si copias ahí un .m hecho en otro sitio y no aparece, da permiso a la app: Ajustes → Aplicaciones → Acceso especial → Acceso a todos los archivos → JeraLab. save, load y csvread usan la carpeta Documentos/JeraLab.";
 
 /// Insets in points from the content rect the system bars leave (pixels).
 fn insets(rect: [i32; 4], screen_px: [f32; 2], ppp: f32) -> [f32; 4] {
@@ -850,10 +850,10 @@ mod android {
     #[allow(unsafe_code)]
     #[unsafe(no_mangle)]
     fn android_main(app: AndroidApp) {
-        android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("OctaveCraft"));
+        android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("JeraLab"));
         // Shared storage the user can reach over USB, else the private folder.
         let data_dir = app.external_data_path().or_else(|| app.internal_data_path()).unwrap_or_else(|| std::path::PathBuf::from("."));
-        // Documents/OctaveCraft on the shared storage, found from the app's own folder there
+        // Documents/JeraLab on the shared storage, found from the app's own folder there
         // (<storage>/Android/data/<package>/files).
         let documents =
             data_dir.ancestors().find(|p| p.file_name().is_some_and(|n| n == "Android")).and_then(|p| p.parent()).map(|p| p.join("Documents"));
@@ -866,7 +866,7 @@ mod android {
         let result =
             eframe::run_native(super::APP_ID, options, Box::new(move |cc| Ok(Box::new(super::App::with_store(cc, Box::new(Activity(app)), store)))));
         if let Err(e) = result {
-            log::error!("OctaveCraft stopped: {e}");
+            log::error!("JeraLab stopped: {e}");
         }
     }
 }

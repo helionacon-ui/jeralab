@@ -1207,7 +1207,7 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
             let kind = arg_str(args, 1).unwrap_or_else(|| "PI".into()).to_uppercase();
             let (kp, ki, kd) = tune(&g, &kind)?;
             crate::control::warn(
-                "pidtune: tuned by OctaveCraft's own rule (60 degrees of phase margin); the gains differ from those of other programs".into(),
+                "pidtune: tuned by JeraLab's own rule (60 degrees of phase margin); the gains differ from those of other programs".into(),
             );
             Ok(vec![sysv(controller(kp, ki, kd)?), {
                 let mut info = Fields::new();

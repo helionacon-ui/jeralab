@@ -1,8 +1,8 @@
 //! Behaviour of the engine: the script language, linear systems and diagram simulation.
 
-use octavecraft_engine::diagram::{self, Diagram, Kind, Port};
-use octavecraft_engine::mlang::{Interp, Value};
-use octavecraft_engine::sim;
+use jeralab_engine::diagram::{self, Diagram, Kind, Port};
+use jeralab_engine::mlang::{Interp, Value};
+use jeralab_engine::sim;
 
 fn run(src: &str) -> Interp {
     let mut it = Interp::new();
@@ -407,7 +407,7 @@ fn pid_builds_the_parallel_form() {
 
 #[test]
 fn saved_variables_come_back() {
-    let dir = std::env::temp_dir().join(format!("octavecraft-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jeralab-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut it = Interp::new();
     it.data_dir = Some(dir.clone());
@@ -497,7 +497,7 @@ fn input_takes_its_answers_in_order_and_asks_when_there_are_none() {
     assert_eq!(num(&it, "a"), [3.0]);
     assert_eq!(num(&it, "b"), [1.0, 2.0]);
     let err = it.run("c = input('c: ');").unwrap_err();
-    assert!(err.contains(octavecraft_engine::mlang::interp::INPUT_MARK) && err.ends_with("c: "));
+    assert!(err.contains(jeralab_engine::mlang::interp::INPUT_MARK) && err.ends_with("c: "));
 }
 
 #[test]

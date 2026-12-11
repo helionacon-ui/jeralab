@@ -1,4 +1,4 @@
-# OctaveCraft
+# JeraLab
 
 Diagramas de bloques, simulación y scripts de matrices **en Android** (probado para Galaxy A54 y
 Galaxy Tab S9 FE), escrito en Rust con egui. No necesita conexión ni permisos.
@@ -35,14 +35,14 @@ Escribe `help` en la consola para ver las más de 400 funciones.
 
 Cada cambio en `main` publica el APK en la pre-release
 [«ultima»](../../releases/tag/ultima). En el móvil o la tableta descarga
-`octavecraft-…-android-aarch64.apk` y ábrelo (Android pedirá permitir instalar desde el navegador
+`jeralab-…-android-aarch64.apk` y ábrelo (Android pedirá permitir instalar desde el navegador
 o el gestor de archivos).
 
 Si el repositorio tiene los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`, el
 APK se firma siempre con la misma clave y cada versión se instala encima de la anterior; sin
 ellos se firma con una clave de depuración nueva y hay que desinstalar antes.
 
-Los archivos se guardan en `Android/data/io.github.helionacon.octavecraft/files/`
+Los archivos se guardan en `Android/data/io.github.helionacon.jeralab/files/`
 (`diagramas/*.ocd.json`, `scripts/*.m`, `exportados/*.csv`); desde el PC por USB se pueden copiar
 ahí scripts `.m`.
 
@@ -59,14 +59,14 @@ ahí scripts `.m`.
 
 ```sh
 cargo test                                                    # motor + app
-cargo run -p octavecraft --bin octavecraft-preview -- --device a54   # o --device tab
+cargo run -p jeralab --bin jeralab-preview -- --device a54   # o --device tab
 packaging/android/package.sh                                  # APK (SDK, NDK, cargo-ndk, Gradle)
 ```
 
 - `crates/engine`: sin interfaz. `mlang` (lexer, parser, intérprete, funciones, complejos,
   álgebra lineal), `control` (sistemas LTI, respuestas, frecuencia, diseño, discretización),
   `sym` (cálculo simbólico), `lti`, `diagram` (modelo y ejemplos), `sim`.
-- `apps/octavecraft`: la app egui (`canvas.rs` editor, `plot.rs` gráficas) y su entrada Android.
+- `apps/jeralab`: la app egui (`canvas.rs` editor, `plot.rs` gráficas) y su entrada Android.
 
 El intérprete está escrito desde la documentación pública del lenguaje; no usa ni incluye código
 de GNU Octave ni de ningún otro programa. Licencia MIT o Apache-2.0.

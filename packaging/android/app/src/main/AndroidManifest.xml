@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- OctaveCraft for Android. No Java or Kotlin code: NativeActivity loads liboctavecraft.so and
-     calls its android_main. Files go to Documents/OctaveCraft on shared storage, where the app
+<!-- JeraLab for Android. No Java or Kotlin code: NativeActivity loads libjeralab.so and
+     calls its android_main. Files go to Documents/JeraLab on shared storage, where the app
      can keep the files it makes; reading files other apps put there needs the all-files access
      the user grants in the system settings. Where Documents can't be written, files go to the
-     app's own folder (Android/data/io.github.helionacon.octavecraft/files). -->
+     app's own folder (Android/data/io.github.helionacon.jeralab/files). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <supports-screens
@@ -24,14 +24,14 @@
         android:hasCode="false"
         android:allowBackup="true"
         android:resizeableActivity="true"
-        android:theme="@style/OctaveCraft">
+        android:theme="@style/JeraLab">
         <activity
             android:name="android.app.NativeActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|uiMode|navigation">
-            <meta-data android:name="android.app.lib_name" android:value="octavecraft" />
+            <meta-data android:name="android.app.lib_name" android:value="jeralab" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

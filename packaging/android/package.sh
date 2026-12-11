@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds OctaveCraft for Android into dist/:
-#   octavecraft-<version>-android-aarch64.apk   (Galaxy A54, Galaxy Tab S9 FE, other ARM64)
-#   octavecraft-<version>-android-x86_64.apk    (the emulator)
+# Builds JeraLab for Android into dist/:
+#   jeralab-<version>-android-aarch64.apk   (Galaxy A54, Galaxy Tab S9 FE, other ARM64)
+#   jeralab-<version>-android-x86_64.apk    (the emulator)
 #
 # Needs: the Android SDK (ANDROID_HOME) with an NDK (ANDROID_NDK_HOME), Rust's
 # aarch64-linux-android and x86_64-linux-android targets, cargo-ndk, Gradle 8.9+ and ImageMagick.
@@ -13,11 +13,11 @@ version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)"
 dist="$root/dist"
 profile="${PROFILE:-release}"
 
-echo "OctaveCraft $version for Android ($profile)"
+echo "JeraLab $version for Android ($profile)"
 
 # 1. The Rust library, for each processor, straight into the APK's jniLibs.
 rm -rf "$here/app/src/main/jniLibs"
-cargo_args=(--locked -p octavecraft --lib)
+cargo_args=(--locked -p jeralab --lib)
 [[ "$profile" == "release" ]] && cargo_args+=(--release)
 (cd "$root" && cargo ndk --platform 26 -t arm64-v8a -t x86_64 -o "$here/app/src/main/jniLibs" build "${cargo_args[@]}")
 
@@ -52,6 +52,6 @@ kind="$([[ "$profile" == "release" ]] && echo release || echo debug)"
 for pair in arm64-v8a:aarch64 x86_64:x86_64; do
     abi="${pair%%:*}"; arch="${pair##*:}"
     apk="$(ls "$here/app/build/outputs/apk/$kind/"*"$abi"*.apk | head -1)"
-    cp "$apk" "$dist/octavecraft-$version-android-$arch.apk"
+    cp "$apk" "$dist/jeralab-$version-android-$arch.apk"
 done
-(cd "$dist" && sha256sum octavecraft-*-android-*.apk | tee SHA256SUMS-android.txt)
+(cd "$dist" && sha256sum jeralab-*-android-*.apk | tee SHA256SUMS-android.txt)

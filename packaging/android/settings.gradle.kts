@@ -1,5 +1,5 @@
-// OctaveCraft for Android: a NativeActivity APK around the Rust app
-// (apps/octavecraft). package.sh builds the Rust library with cargo-ndk into
+// JeraLab for Android: a NativeActivity APK around the Rust app
+// (apps/jeralab). package.sh builds the Rust library with cargo-ndk into
 // app/src/main/jniLibs first; Gradle only packages and signs.
 pluginManagement {
     repositories {
@@ -15,5 +15,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "octavecraft-android"
+rootProject.name = "jeralab-android"
 include(":app")

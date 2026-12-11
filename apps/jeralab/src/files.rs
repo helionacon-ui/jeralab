@@ -1,5 +1,5 @@
 //! Where diagrams, scripts and exported results live. On Android this is the app's folder on
-//! shared storage (Android/data/io.github.helionacon.octavecraft/files), reachable from a PC over
+//! shared storage (Android/data/io.github.helionacon.jeralab/files), reachable from a PC over
 //! USB or from a file manager; on the desktop preview, a folder under the user's data directory.
 
 use std::fs;
@@ -22,7 +22,7 @@ impl Folder {
     }
     pub fn extension(self) -> &'static str {
         match self {
-            Folder::Diagrams => octavecraft_engine::diagram::FILE_EXTENSION,
+            Folder::Diagrams => jeralab_engine::diagram::FILE_EXTENSION,
             Folder::Scripts => "m",
             Folder::Exports => "csv",
         }
@@ -47,11 +47,16 @@ impl Store {
         Self { root, shared: false }
     }
 
-    /// The folder for the user's files: `OctaveCraft` inside the device's Documents when it can
+    /// The folder for the user's files: `JeraLab` inside the device's Documents when it can
     /// be written to, so the files show in the system's file manager and outlive the app; else
     /// `fallback`. What was in `fallback` is copied over, once.
     pub fn in_documents(documents: &Path, fallback: PathBuf) -> Self {
-        let root = documents.join("OctaveCraft");
+        let root = documents.join("JeraLab");
+        // The folder the app used under its earlier name becomes this one.
+        let earlier = documents.join("OctaveCraft");
+        if !root.exists() && earlier.is_dir() {
+            fs::rename(&earlier, &root).ok();
+        }
         let probe = root.join(".prueba");
         let writable = fs::create_dir_all(&root).is_ok() && fs::write(&probe, b"").is_ok();
         fs::remove_file(&probe).ok();
@@ -128,7 +133,7 @@ mod tests {
 
     #[test]
     fn documents_take_over_what_the_app_folder_had_or_are_left_alone() {
-        let base = std::env::temp_dir().join(format!("octavecraft-files-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("jeralab-files-{}", std::process::id()));
         let old = base.join("app");
         fs::create_dir_all(old.join("scripts")).unwrap();
         fs::write(old.join("scripts/a.m"), "x = 1").unwrap();

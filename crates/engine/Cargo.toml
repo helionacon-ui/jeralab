@@ -1,6 +1,6 @@
 [package]
-name = "octavecraft-engine"
-description = "OctaveCraft engine: block diagrams, their simulation and a small matrix-script interpreter"
+name = "jeralab-engine"
+description = "JeraLab engine: block diagrams, their simulation and a small matrix-script interpreter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

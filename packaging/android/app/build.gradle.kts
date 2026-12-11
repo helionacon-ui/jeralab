@@ -7,11 +7,11 @@ val appVersion: String = (findProperty("appVersion") as String?) ?: "0.0.0"
 val versionParts = appVersion.split("-")[0].split(".").map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)
 
 android {
-    namespace = "io.github.helionacon.octavecraft"
+    namespace = "io.github.helionacon.jeralab"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.github.helionacon.octavecraft"
+        applicationId = "io.github.helionacon.jeralab"
         // Android 8 and later; the Galaxy A54 and the Tab S9 FE run Android 13 or later.
         minSdk = 26
         targetSdk = 35
@@ -30,7 +30,7 @@ android {
                 storeFile = file(store)
                 val password = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 storePassword = password
-                // Alias and key password are optional: by default the key is "octavecraft" and
+                // Alias and key password are optional: by default the key is "octavecraft" (the name the key was made with) and
                 // shares the keystore's password.
                 keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "octavecraft"
                 keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: password

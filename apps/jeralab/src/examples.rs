@@ -572,7 +572,7 @@ pub(crate) fn ui(ui: &mut egui::Ui, subject: &mut usize, example: &mut usize) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octavecraft_engine::mlang::Interp;
+    use jeralab_engine::mlang::Interp;
 
     #[test]
     fn every_example_runs_from_a_clean_workspace() {

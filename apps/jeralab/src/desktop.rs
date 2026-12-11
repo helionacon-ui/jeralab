@@ -2,7 +2,7 @@
 //! desktop has: the command window, the workspace, the current folder and the command history.
 
 use egui::{Color32, RichText};
-use octavecraft_engine::mlang::Value;
+use jeralab_engine::mlang::Value;
 
 use crate::files::Folder;
 use crate::icons::{self, Icon};
@@ -227,7 +227,9 @@ impl App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new("OctaveCraft").strong().color(Color32::WHITE));
+                    ui.label(RichText::new("JeraLab").strong().color(Color32::WHITE));
+                    let (mark, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
+                    icons::paint(ui.painter(), Icon::Jera, mark, Some(Color32::WHITE));
                 });
             });
         });
@@ -354,7 +356,7 @@ impl App {
             }
         });
         group(ui, "EJEMPLOS", |ui| {
-            for d in octavecraft_engine::diagram::examples() {
+            for d in jeralab_engine::diagram::examples() {
                 if big(ui, Icon::Blocks, &d.name.replace('_', "\n")).clicked() {
                     self.diagram = d;
                     self.after_new_model();
@@ -366,6 +368,8 @@ impl App {
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         let pal = theme::palette(false);
         ui.horizontal(|ui| {
+            let (mark, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+            icons::paint(ui.painter(), Icon::Jera, mark, None);
             match &self.status {
                 Some((s, err)) => {
                     ui.add(egui::Label::new(RichText::new(s).small().color(if *err { pal.error } else { pal.text_dim })).truncate());
@@ -522,8 +526,8 @@ impl App {
             for (k, v) in &self.interp.vars {
                 let (r, c) = v.dims();
                 let value = match v {
-                    Value::Num(m) if m.is_scalar() => octavecraft_engine::mlang::display::scalar(m.data[0], false),
-                    Value::Cplx(m) if m.is_scalar() => octavecraft_engine::mlang::display::complex_scalar(m.data[0], false),
+                    Value::Num(m) if m.is_scalar() => jeralab_engine::mlang::display::scalar(m.data[0], false),
+                    Value::Cplx(m) if m.is_scalar() => jeralab_engine::mlang::display::complex_scalar(m.data[0], false),
                     Value::Str(s) => format!("'{}'", s.chars().take(18).collect::<String>()),
                     Value::Sym(s) => s.to_string().chars().take(20).collect(),
                     _ => format!("{r}x{c}"),
@@ -556,7 +560,7 @@ impl App {
         let models = self.store.list(Folder::Diagrams);
         let exports = self.store.list(Folder::Exports);
         if self.store.shared {
-            ui.label(RichText::new("Documentos/OctaveCraft: lo ves desde la app Archivos y desde el PC.").small().color(pal.text_dim));
+            ui.label(RichText::new("Documentos/JeraLab: lo ves desde la app Archivos y desde el PC.").small().color(pal.text_dim));
         }
         if scripts.is_empty() && models.is_empty() && exports.is_empty() {
             ui.label(RichText::new("La carpeta está vacía. Guarda un script o un modelo y aparecerá aquí.").small().color(pal.text_dim));

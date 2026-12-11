@@ -1119,6 +1119,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jeralab"
+version = "0.1.0"
+dependencies = [
+ "android_logger",
+ "eframe",
+ "egui",
+ "env_logger",
+ "jeralab-engine",
+ "log",
+ "serde",
+ "serde_json",
+ "winit",
+]
+
+[[package]]
+name = "jeralab-engine"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jni"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1730,29 +1753,6 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-core-location",
  "objc2-foundation 0.2.2",
-]
-
-[[package]]
-name = "octavecraft"
-version = "0.1.0"
-dependencies = [
- "android_logger",
- "eframe",
- "egui",
- "env_logger",
- "log",
- "octavecraft-engine",
- "serde",
- "serde_json",
- "winit",
-]
-
-[[package]]
-name = "octavecraft-engine"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

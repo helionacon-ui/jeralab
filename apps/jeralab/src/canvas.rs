@@ -6,9 +6,9 @@
 //! * tap a block to select it and edit its parameters.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
-use octavecraft_engine::diagram::{Block, Diagram, Kind, Port};
-use octavecraft_engine::mlang::Interp;
-use octavecraft_engine::sim::SimResult;
+use jeralab_engine::diagram::{Block, Diagram, Kind, Port};
+use jeralab_engine::mlang::Interp;
+use jeralab_engine::sim::SimResult;
 
 use crate::theme;
 
@@ -636,7 +636,7 @@ fn wire(painter: &egui::Painter, a: Pos2, b: Pos2, color: Color32, zoom: f32) {
 }
 
 /// What a scope recorded, drawn small on its screen.
-fn scope_trace(painter: &egui::Painter, r: Rect, res: &SimResult, trace: &octavecraft_engine::sim::ScopeTrace, pal: &theme::Palette, z: f32) {
+fn scope_trace(painter: &egui::Painter, r: Rect, res: &SimResult, trace: &jeralab_engine::sim::ScopeTrace, pal: &theme::Palette, z: f32) {
     let screen = Rect::from_center_size(r.center(), vec2(r.width() * 0.62, r.height() * 0.5).min(vec2(80.0 * z, 40.0 * z))).shrink(2.0);
     painter.rect_filled(screen, 0.0, pal.plot_bg);
     let (t0, t1) = (res.t.first().copied().unwrap_or(0.0), res.t.last().copied().unwrap_or(1.0));

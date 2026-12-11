@@ -2,10 +2,10 @@
 //! a preview of what the block does (a source's signal, a system's step response).
 
 use egui::{Color32, Id, RichText};
-use octavecraft_engine::diagram::{self, Block, Diagram, Group, Kind, Link, Port};
-use octavecraft_engine::mlang::Interp;
-use octavecraft_engine::mlang::interp::{Axes, LineStyle, Series};
-use octavecraft_engine::sim::Simulation;
+use jeralab_engine::diagram::{self, Block, Diagram, Group, Kind, Link, Port};
+use jeralab_engine::mlang::Interp;
+use jeralab_engine::mlang::interp::{Axes, LineStyle, Series};
+use jeralab_engine::sim::Simulation;
 
 use crate::files::Folder;
 use crate::icons::{self, Icon};

@@ -1,4 +1,4 @@
-# OctaveCraft: notes for agents
+# JeraLab: notes for agents
 
 - Rust only (egui/eframe); Android through NativeActivity, same egui/winit forks as
   storytold/craft-launcher (branch `android`), pinned in the root `Cargo.toml`.

@@ -4,7 +4,7 @@
 //! point.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2, pos2, vec2};
-use octavecraft_engine::mlang::{Axes, Figure, LineStyle};
+use jeralab_engine::mlang::{Axes, Figure, LineStyle};
 
 use crate::theme;
 
@@ -98,7 +98,7 @@ fn bounds(axes: &Axes) -> ((f64, f64), (f64, f64)) {
     ((x0, x1), (y0, y1))
 }
 
-fn color_for(s: &octavecraft_engine::mlang::Series, k: usize, dark: bool) -> Color32 {
+fn color_for(s: &jeralab_engine::mlang::Series, k: usize, dark: bool) -> Color32 {
     let pal = theme::palette(dark);
     if s.guide {
         return pal.axis.gamma_multiply(0.45);
@@ -347,7 +347,7 @@ pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes) {
     }
 
     // Legend.
-    let labelled: Vec<(usize, &octavecraft_engine::mlang::Series)> =
+    let labelled: Vec<(usize, &jeralab_engine::mlang::Series)> =
         axes.series.iter().filter(|s| !s.guide).enumerate().filter(|(_, s)| s.label.is_some()).collect();
     if !labelled.is_empty() {
         let mut y = area.top() + 8.0;
@@ -454,8 +454,8 @@ mod tests {
     #[test]
     fn guides_do_not_stretch_the_range() {
         let mut ax = Axes::default();
-        ax.series.push(octavecraft_engine::mlang::Series::line(vec![0.0, 1.0], vec![0.0, 1.0]));
-        let mut g = octavecraft_engine::mlang::Series::line(vec![-100.0, 100.0], vec![0.0, 0.0]);
+        ax.series.push(jeralab_engine::mlang::Series::line(vec![0.0, 1.0], vec![0.0, 1.0]));
+        let mut g = jeralab_engine::mlang::Series::line(vec![-100.0, 100.0], vec![0.0, 0.0]);
         g.guide = true;
         ax.series.push(g);
         let ((x0, x1), _) = bounds(&ax);

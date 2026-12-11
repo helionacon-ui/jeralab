@@ -939,7 +939,7 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             }
             Ok(m1(dt))
         }
-        "version" | "ver" => Ok(vec![Value::Str(format!("OctaveCraft {}", env!("CARGO_PKG_VERSION")))]),
+        "version" | "ver" => Ok(vec![Value::Str(format!("JeraLab {}", env!("CARGO_PKG_VERSION")))]),
         _ => Err(format!("'{name}' is not defined")),
     }
 }

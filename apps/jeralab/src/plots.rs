@@ -2,7 +2,7 @@
 //! the colour, width and name of every line, the axes' limits and scales, the grid and the title.
 
 use egui::{Color32, Id, RichText};
-use octavecraft_engine::mlang::interp::{Axes, Figure, LineStyle, Series};
+use jeralab_engine::mlang::interp::{Axes, Figure, LineStyle, Series};
 
 use crate::icons::{self, Icon};
 use crate::{App, plot, theme};
@@ -171,7 +171,7 @@ impl App {
                     // The name of the block that feeds each input.
                     let from = self
                         .diagram
-                        .source_of(octavecraft_engine::diagram::Port { block: b, port: k })
+                        .source_of(jeralab_engine::diagram::Port { block: b, port: k })
                         .and_then(|p| self.diagram.block(p.block))
                         .map(|b| b.name.clone())
                         .unwrap_or_else(|| format!("Entrada {}", k + 1));
