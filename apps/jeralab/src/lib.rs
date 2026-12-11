@@ -142,12 +142,23 @@ pub(crate) struct Pending {
     vars: std::collections::BTreeMap<String, jeralab_engine::mlang::Value>,
 }
 
+/// One open script in the editor: its name (without the .m) and its text.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct ScriptDoc {
+    pub(crate) name: String,
+    pub(crate) text: String,
+}
+
 /// What is kept between launches (besides files the user saved).
 #[derive(Serialize, Deserialize, Default)]
 struct Saved {
     diagram: Option<String>,
     script: String,
     script_name: String,
+    #[serde(default)]
+    tabs: Vec<ScriptDoc>,
+    #[serde(default)]
+    current: usize,
     history: Vec<String>,
     #[serde(default)]
     page: Page,
@@ -178,6 +189,9 @@ pub struct App {
     // Editor.
     pub(crate) script: String,
     pub(crate) script_name: String,
+    /// Every open script. tabs[current] mirrors `script`/`script_name` (kept in step on switch).
+    pub(crate) tabs: Vec<ScriptDoc>,
+    pub(crate) current: usize,
     /// The character range selected in the editor, for comment/uncomment.
     pub(crate) editor_sel: Option<(usize, usize)>,
     // Model.
@@ -248,6 +262,16 @@ impl App {
         let mut interp = Interp::new();
         // `save`, `load` and `csvread` work in the app's folder.
         interp.data_dir = Some(data_dir.clone());
+        // Restore every open script, or start from the single saved one / the welcome script.
+        let (script, script_name, tabs, current) = if !saved.tabs.is_empty() {
+            let cur = saved.current.min(saved.tabs.len() - 1);
+            let d = saved.tabs[cur].clone();
+            (d.text, d.name, saved.tabs.clone(), cur)
+        } else {
+            let s = if saved.script.is_empty() { WELCOME_SCRIPT.to_string() } else { saved.script.clone() };
+            let n = if saved.script_name.is_empty() { "ejemplo".to_string() } else { saved.script_name.clone() };
+            (s.clone(), n.clone(), vec![ScriptDoc { name: n, text: s }], 0)
+        };
         let mut app = Self {
             interp,
             console: Vec::new(),
@@ -255,8 +279,10 @@ impl App {
             history: saved.history,
             hist_pos: None,
             focus_prompt: false,
-            script: if saved.script.is_empty() { WELCOME_SCRIPT.into() } else { saved.script },
-            script_name: if saved.script_name.is_empty() { "ejemplo".into() } else { saved.script_name },
+            script,
+            script_name,
+            tabs,
+            current,
             editor_sel: None,
             diagram,
             canvas: Canvas::default(),
@@ -483,6 +509,77 @@ impl App {
     }
 
     /// Runs the script in the editor, as pressing Run does: its name appears at the prompt.
+    /// Write the live editor buffer back into its tab, so the tab list is up to date.
+    pub(crate) fn sync_current(&mut self) {
+        if let Some(d) = self.tabs.get_mut(self.current) {
+            d.name = self.script_name.clone();
+            d.text = self.script.clone();
+        }
+    }
+
+    /// Show tab `i`, saving the current one first.
+    pub(crate) fn switch_tab(&mut self, i: usize) {
+        if i == self.current || i >= self.tabs.len() {
+            return;
+        }
+        self.sync_current();
+        self.current = i;
+        self.script = self.tabs[i].text.clone();
+        self.script_name = self.tabs[i].name.clone();
+        self.editor_sel = None;
+        self.page = Page::Editor;
+        self.top_tab = TopTab::Editor;
+    }
+
+    /// Open a new empty script in its own tab.
+    pub(crate) fn new_tab(&mut self) {
+        self.sync_current();
+        self.tabs.push(ScriptDoc { name: "sin_titulo".into(), text: String::new() });
+        self.current = self.tabs.len() - 1;
+        self.script.clear();
+        self.script_name = "sin_titulo".into();
+        self.editor_sel = None;
+        self.page = Page::Editor;
+        self.top_tab = TopTab::Editor;
+    }
+
+    /// Put a loaded script in a tab: reuse the current one if it is an empty scratch, else a new tab.
+    pub(crate) fn load_script(&mut self, name: &str, text: String) {
+        let scratch = self.script.trim().is_empty();
+        if !scratch {
+            self.new_tab();
+        }
+        self.script = text;
+        self.script_name = files::clean_name(name);
+        self.editor_sel = None;
+        self.sync_current();
+        self.page = Page::Editor;
+        self.top_tab = TopTab::Editor;
+    }
+
+    /// Close tab `i`. The last tab left becomes a fresh empty script.
+    pub(crate) fn close_tab(&mut self, i: usize) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        if self.tabs.len() == 1 {
+            self.tabs[0] = ScriptDoc { name: "sin_titulo".into(), text: String::new() };
+            self.current = 0;
+            self.script.clear();
+            self.script_name = "sin_titulo".into();
+            self.editor_sel = None;
+            return;
+        }
+        self.sync_current();
+        self.tabs.remove(i);
+        if self.current > i || self.current >= self.tabs.len() {
+            self.current = self.current.saturating_sub(1);
+        }
+        self.script = self.tabs[self.current].text.clone();
+        self.script_name = self.tabs[self.current].name.clone();
+        self.editor_sel = None;
+    }
+
     pub(crate) fn run_editor(&mut self) {
         let src = self.script.clone();
         let name = self.script_name.clone();
@@ -624,10 +721,7 @@ impl App {
                     Err(e) => self.say(e, true),
                 },
                 Folder::Scripts => {
-                    self.script = text;
-                    self.script_name = name.to_string();
-                    self.page = Page::Editor;
-                    self.top_tab = TopTab::Editor;
+                    self.load_script(name, text);
                     self.say(format!("Abierto {name}.m"), false);
                 }
                 Folder::Exports => {}
@@ -1004,24 +1098,17 @@ impl App {
             && let Some(p) = examples::SUBJECTS.get(sj).and_then(|s| ex.checked_sub(s.examples.len()).and_then(|k| examples::programs_of(s).get(k)))
         {
             // A whole program: into the editor, and run from there if asked.
-            self.script = p.source.to_string();
-            self.script_name = files::clean_name(p.name);
+            self.load_script(p.name, p.source.to_string());
             if run {
                 self.page = Page::Commands;
                 self.run_editor();
                 self.focus_prompt = true;
-            } else {
-                self.page = Page::Editor;
-                self.top_tab = TopTab::Editor;
             }
         } else if let Some((sj, ex, run)) = example_action {
             if run {
                 self.run_example(sj, ex);
             } else if let Some(e) = examples::SUBJECTS.get(sj).and_then(|s| s.examples.get(ex)) {
-                self.script = e.script();
-                self.script_name = files::clean_name(&e.title.to_lowercase().replace(' ', "_"));
-                self.page = Page::Editor;
-                self.top_tab = TopTab::Editor;
+                self.load_script(&e.title.to_lowercase().replace(' ', "_"), e.script());
             }
             return;
         }
@@ -1059,13 +1146,14 @@ VENTANA DE COMANDOS
 Escribe tras >> y pulsa Intro. Sin punto y coma al final se muestra el resultado. Las flechas arriba y abajo recorren el historial. El nombre de un script guardado lo ejecuta.
 
 EDITOR
-Scripts .m con colores. «Ejecutar» (F5) lo corre en el espacio de trabajo.
+Scripts .m con colores. «Ejecutar» (F5) lo corre en el espacio de trabajo. Puedes tener varios scripts abiertos a la vez: cada pestaña es uno; «+» abre otra y «×» la cierra.
 
 MODELO
 • Toca un bloque de la biblioteca para añadirlo; arrastra un bloque para moverlo, el fondo para desplazarte, pellizca para ampliar.
 • Para unir: arrastra desde la salida de un bloque hasta la entrada de otro, o toca la salida y luego el bloque destino.
 • Toca un bloque para ver sus parámetros y la señal que genera. Toca un osciloscopio para ver su gráfica.
 • Los parámetros son expresiones y pueden usar variables del espacio de trabajo.
+• «Deshacer» y «Rehacer» (Ctrl+Z / Ctrl+Y) deshacen el último cambio del modelo.
 
 GRÁFICAS
 Cada figura y cada osciloscopio tiene su ventana. En «Ajustes» puedes cambiar color y grosor de cada línea, límites de los ejes, escala logarítmica, rejilla y título. Arrastra para mover, pellizca para ampliar, doble toque para encajar.
@@ -1165,10 +1253,13 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.sync_current();
         let saved = Saved {
             diagram: self.diagram.to_json().ok(),
             script: self.script.clone(),
             script_name: self.script_name.clone(),
+            tabs: self.tabs.clone(),
+            current: self.current,
             history: self.history.clone(),
             page: self.page,
             top_tab: self.top_tab,

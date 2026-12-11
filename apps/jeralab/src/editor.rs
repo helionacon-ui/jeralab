@@ -152,9 +152,8 @@ impl App {
                     self.run_editor();
                     self.page = crate::Page::Commands;
                 }
-                if icons::wide(ui, Icon::NewScript, "Nuevo", false).clicked() {
-                    self.script.clear();
-                    self.script_name = "sin_titulo".into();
+                if icons::wide(ui, Icon::NewScript, "Nuevo", false).on_hover_text("Abre otra pestaña").clicked() {
+                    self.new_tab();
                 }
                 if icons::wide(ui, Icon::Open, "Abrir", false).clicked() {
                     self.dialog = Some(Dialog::Open(Folder::Scripts));
@@ -174,6 +173,40 @@ impl App {
                 }
             });
         });
+        // One tab per open script, plus «+» for a new one.
+        enum TabAction {
+            Switch(usize),
+            Close(usize),
+            New,
+        }
+        let mut action: Option<TabAction> = None;
+        let n = self.tabs.len();
+        egui::Frame::new().fill(pal.header).inner_margin(egui::Margin::symmetric(6, 3)).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for i in 0..n {
+                    let on = i == self.current;
+                    let name = if on { self.script_name.clone() } else { self.tabs[i].name.clone() };
+                    let fill = if on { pal.accent } else { egui::Color32::WHITE };
+                    let fg = if on { egui::Color32::WHITE } else { pal.text };
+                    if ui.add(egui::Button::new(RichText::new(format!("{name}.m")).color(fg)).fill(fill)).clicked() {
+                        action = Some(TabAction::Switch(i));
+                    }
+                    if ui.add(egui::Button::new(RichText::new("×").color(fg)).fill(fill)).on_hover_text("Cerrar esta pestaña").clicked() {
+                        action = Some(TabAction::Close(i));
+                    }
+                    ui.add_space(6.0);
+                }
+                if ui.button(RichText::new("+").strong()).on_hover_text("Nueva pestaña").clicked() {
+                    action = Some(TabAction::New);
+                }
+            });
+        });
+        match action {
+            Some(TabAction::Switch(i)) => self.switch_tab(i),
+            Some(TabAction::Close(i)) => self.close_tab(i),
+            Some(TabAction::New) => self.new_tab(),
+            None => {}
+        }
         // Autocomplete: names that match the word at the cursor; tap one to finish it.
         if self.typing == crate::Typing::Editor {
             let (start, cursor, word) = self.script_word_at_cursor();

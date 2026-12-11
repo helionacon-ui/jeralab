@@ -10,7 +10,7 @@ pub type Section = (&'static str, &'static str, &'static [Row]);
 pub const REFERENCE: &[Section] = &[
     (
         "Lenguaje",
-        "La sintaxis es la habitual de los scripts .m. Un punto y coma al final oculta el resultado. Al escribir en la ventana de comandos o en el editor aparece una fila de sugerencias (autocompletar): toca una para completar el nombre.",
+        "La sintaxis es la habitual de los scripts .m. Un punto y coma al final oculta el resultado. Al escribir en la ventana de comandos o en el editor aparece una fila de sugerencias (autocompletar): toca una para completar el nombre. El editor admite varias pestañas, un script por pestaña.",
         &[
             ("x = 5", "Asigna. Sin ; muestra el resultado; ans guarda el último valor sin nombre."),
             ("% comentario   %{ ... %}", "Comentario de línea y de bloque. %% separa secciones."),

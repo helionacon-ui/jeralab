@@ -124,7 +124,7 @@ impl App {
             egui::Frame::new().fill(pal.header).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.set_width(ui.available_width());
-                    let editor = format!("Editor — {}.m", self.script_name);
+                    let editor = "Editor".to_string();
                     let model = format!("Modelo — {}", self.diagram.name);
                     for (tab, label) in [(TopTab::Editor, editor), (TopTab::Model, model)] {
                         let on = self.top_tab == tab;
@@ -252,9 +252,7 @@ impl App {
     fn ribbon_home(&mut self, ui: &mut egui::Ui) {
         group(ui, "ARCHIVO", |ui| {
             if big(ui, Icon::NewScript, "Nuevo\nscript").clicked() {
-                self.script.clear();
-                self.script_name = "sin_titulo".into();
-                self.top_tab = TopTab::Editor;
+                self.new_tab();
             }
             if big(ui, Icon::Open, "Abrir\nscript").clicked() {
                 self.dialog = Some(Dialog::Open(Folder::Scripts));
