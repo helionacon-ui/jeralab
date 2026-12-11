@@ -223,7 +223,7 @@ def build(runner, out_path):
             "de cálculo numérico, de modo que los apuntes y las prácticas de clase se pueden teclear tal cual."),
           P("Instalación", h2),
           table([["Paso", "Qué hacer"],
-                 ["1", "Descarga el archivo <font name='Mono'>jeralab-0.1.0-android-aarch64.apk</font> de la página de versiones del repositorio (github.com/helionacon-ui/jeralab)."],
+                 ["1", "Descarga el archivo <font name='Mono'>jeramath-0.1.0-android-aarch64.apk</font> de la página de versiones del repositorio (github.com/helionacon-ui/jeralab)."],
                  ["2", "Ábrelo en el dispositivo y permite instalar aplicaciones de ese origen cuando Android lo pida."],
                  ["3", "Si tenías una versión anterior y la instalación falla, desinstálala antes: mientras las versiones no lleven una firma fija, no se actualizan una sobre otra."],
                  ["4", "Para abrir scripts copiados desde el PC: Ajustes → Aplicaciones → Acceso especial → Acceso a todos los archivos → JeraLab."]],

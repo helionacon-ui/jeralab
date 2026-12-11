@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds JeraLab for Android into dist/:
-#   jeralab-<version>-<build>-android-aarch64.apk   (Galaxy A54, Galaxy Tab S9 FE, other ARM64)
-#   jeralab-<version>-<build>-android-x86_64.apk    (the emulator)
+#   jeramath-<version>-<build>-android-aarch64.apk   (Galaxy A54, Galaxy Tab S9 FE, other ARM64)
+#   jeramath-<version>-<build>-android-x86_64.apk    (the emulator)
 # <build> is bNN-<commit> on CI (NN = the run number) or local-<commit>, so every build has its
 # own file name and the app shows the same label in Ayuda.
 #
@@ -60,6 +60,6 @@ kind="$([[ "$profile" == "release" ]] && echo release || echo debug)"
 for pair in arm64-v8a:aarch64 x86_64:x86_64; do
     abi="${pair%%:*}"; arch="${pair##*:}"
     apk="$(ls "$here/app/build/outputs/apk/$kind/"*"$abi"*.apk | head -1)"
-    cp "$apk" "$dist/jeralab-$label-android-$arch.apk"
+    cp "$apk" "$dist/jeramath-$label-android-$arch.apk"
 done
-(cd "$dist" && sha256sum jeralab-*-android-*.apk | tee SHA256SUMS-android.txt)
+(cd "$dist" && sha256sum jeramath-*-android-*.apk | tee SHA256SUMS-android.txt)
