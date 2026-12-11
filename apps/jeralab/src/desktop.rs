@@ -343,6 +343,17 @@ impl App {
                 self.export_csv();
             }
         });
+        let (can_undo, can_redo) = (!self.undo_stack.is_empty(), !self.redo_stack.is_empty());
+        group(ui, "EDICIÓN", |ui| {
+            let undo = ui.add_enabled_ui(can_undo, |ui| big(ui, Icon::Undo, "Deshacer").on_hover_text("Ctrl+Z")).inner;
+            if undo.clicked() {
+                self.undo_model();
+            }
+            let redo = ui.add_enabled_ui(can_redo, |ui| big(ui, Icon::Redo, "Rehacer")).inner.on_hover_text("Ctrl+Y");
+            if redo.clicked() {
+                self.redo_model();
+            }
+        });
         group(ui, "ARCHIVO", |ui| {
             if big(ui, Icon::NewModel, "Nuevo\nmodelo").clicked() {
                 self.dialog = Some(Dialog::ConfirmNewModel);

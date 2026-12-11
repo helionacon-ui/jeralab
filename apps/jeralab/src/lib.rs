@@ -189,6 +189,10 @@ pub struct App {
     pub(crate) sim_of: Option<String>,
     pub(crate) error_block: Option<u32>,
     pub(crate) block_dialog: Option<u32>,
+    /// Undo/redo for the model editor: the committed state and the two stacks.
+    pub(crate) undo_base: Diagram,
+    pub(crate) undo_stack: Vec<Diagram>,
+    pub(crate) redo_stack: Vec<Diagram>,
     pub(crate) library_open: bool,
     pub(crate) canvas_rect: egui::Rect,
     pub(crate) preview: Option<model::Preview>,
@@ -261,6 +265,9 @@ impl App {
             sim_of: None,
             error_block: None,
             block_dialog: None,
+            undo_base: Diagram::default(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
             library_open: false,
             canvas_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0)),
             preview: None,
@@ -289,6 +296,7 @@ impl App {
             pending_documents: None,
         };
         app.run_startup_env();
+        app.undo_base = app.diagram.clone();
         app
     }
 
@@ -639,6 +647,72 @@ impl App {
         self.page = Page::Model;
         self.top_tab = TopTab::Model;
         self.ribbon = Ribbon::Model;
+        self.reset_undo();
+    }
+
+    /// The model is now a fresh starting point: forget the edit history.
+    pub(crate) fn reset_undo(&mut self) {
+        self.undo_base = self.diagram.clone();
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+    }
+
+    /// Two models are the same edit apart from block order (selecting reorders for z-order).
+    fn same_model(a: &Diagram, b: &Diagram) -> bool {
+        if a.name != b.name || a.blocks.len() != b.blocks.len() || a.links.len() != b.links.len() {
+            return false;
+        }
+        let mut ab = a.blocks.clone();
+        let mut bb = b.blocks.clone();
+        ab.sort_by_key(|x| x.id);
+        bb.sort_by_key(|x| x.id);
+        let mut al = a.links.clone();
+        let mut bl = b.links.clone();
+        let key = |l: &jeralab_engine::diagram::Link| (l.from.block, l.from.port, l.to.block, l.to.port);
+        al.sort_by_key(key);
+        bl.sort_by_key(key);
+        ab == bb && al == bl
+    }
+
+    /// Once per frame, after the editor has drawn: if the model changed and no gesture or
+    /// parameter window is open, record the previous state so it can be undone.
+    pub(crate) fn commit_model_edit(&mut self) {
+        let busy = self.canvas.is_interacting() || self.block_dialog.is_some();
+        if busy || Self::same_model(&self.diagram, &self.undo_base) {
+            return;
+        }
+        self.undo_stack.push(self.undo_base.clone());
+        if self.undo_stack.len() > 60 {
+            self.undo_stack.remove(0);
+        }
+        self.redo_stack.clear();
+        self.undo_base = self.diagram.clone();
+    }
+
+    pub(crate) fn undo_model(&mut self) {
+        if let Some(prev) = self.undo_stack.pop() {
+            self.redo_stack.push(self.diagram.clone());
+            self.diagram = prev;
+            self.undo_base = self.diagram.clone();
+            self.selected = None;
+            self.block_dialog = None;
+            self.sim = None;
+            self.sim_of = None;
+            self.say("Deshecho.", false);
+        }
+    }
+
+    pub(crate) fn redo_model(&mut self) {
+        if let Some(next) = self.redo_stack.pop() {
+            self.undo_stack.push(self.diagram.clone());
+            self.diagram = next;
+            self.undo_base = self.diagram.clone();
+            self.selected = None;
+            self.block_dialog = None;
+            self.sim = None;
+            self.sim_of = None;
+            self.say("Rehecho.", false);
+        }
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -1030,6 +1104,20 @@ impl eframe::App for App {
             self.touch = touch;
         }
         self.handle_back(ctx);
+        // Undo/redo for the model editor, when not typing in a field.
+        if (self.page == Page::Model || self.top_tab == TopTab::Model) && !ctx.egui_wants_keyboard_input() {
+            let (undo, redo) = ctx.input(|i| {
+                let z = i.modifiers.command && i.key_pressed(egui::Key::Z);
+                let undo = z && !i.modifiers.shift;
+                let redo = (z && i.modifiers.shift) || (i.modifiers.command && i.key_pressed(egui::Key::Y));
+                (undo, redo)
+            });
+            if undo {
+                self.undo_model();
+            } else if redo {
+                self.redo_model();
+            }
+        }
         if let Some(done) = self.png_out.lock().ok().and_then(|mut g| g.take()) {
             match done {
                 Ok(p) => {
@@ -1069,6 +1157,7 @@ impl eframe::App for App {
         }
         self.block_window(&ctx, inner, wide);
         self.dialogs(&ctx);
+        self.commit_model_edit();
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
@@ -1169,5 +1258,30 @@ mod tests {
     fn errors_read_as_the_console_prints_them() {
         assert_eq!(App::error_text("line 1: 'x' undefined", false), "error: 'x' undefined");
         assert!(App::error_text("line 7: 'x' undefined", true).contains("near line 7"));
+    }
+
+    #[test]
+    fn undo_ignores_reorder_but_not_real_edits() {
+        use jeralab_engine::diagram::{Diagram, Kind};
+        let mut a = Diagram::default();
+        let id1 = a.add(Kind::Constant, [0.0, 0.0]);
+        let id2 = a.add(Kind::Gain, [60.0, 0.0]);
+        // Selecting a block brings it to the front: the order changes, the model does not.
+        let mut b = a.clone();
+        if let Some(k) = b.blocks.iter().position(|x| x.id == id1) {
+            let blk = b.blocks.remove(k);
+            b.blocks.push(blk);
+        }
+        assert!(App::same_model(&a, &b), "reordering is not an edit");
+        // Removing a block is a real edit.
+        b.remove(id2);
+        b.prune();
+        assert!(!App::same_model(&a, &b), "removing a block is an edit");
+        // Moving a block is a real edit.
+        let mut c = a.clone();
+        if let Some(blk) = c.block_mut(id1) {
+            blk.pos = [100.0, 100.0];
+        }
+        assert!(!App::same_model(&a, &c), "moving a block is an edit");
     }
 }

@@ -46,6 +46,14 @@ impl Default for Canvas {
     }
 }
 
+impl Canvas {
+    /// True while a drag (moving a block, drawing a link or panning) is in progress, so the
+    /// undo history waits for the gesture to finish before recording it.
+    pub fn is_interacting(&self) -> bool {
+        !matches!(self.drag, Drag::None)
+    }
+}
+
 /// What to highlight while painting, and the last simulation (scopes show their trace).
 #[derive(Clone, Copy)]
 struct Marks<'a> {

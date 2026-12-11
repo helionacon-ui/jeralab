@@ -30,6 +30,8 @@ pub(crate) enum Icon {
     ModelFile,
     DataFile,
     NewModel,
+    Undo,
+    Redo,
     /// The rune Jera, the app's mark.
     Jera,
 }
@@ -207,6 +209,32 @@ pub(crate) fn paint(painter: &Painter, icon: Icon, rect: Rect, ink: Option<Color
             painter.circle_filled(r.center(), s * 0.42, paper);
             painter.circle_stroke(r.center(), s * 0.42, st);
             line_in(&[(0.5, 0.24), (0.5, 0.5), (0.7, 0.62)], blue);
+        }
+        Icon::Undo | Icon::Redo => {
+            // A curved arrow: undo turns to the left, redo is its mirror image.
+            let flip = matches!(icon, Icon::Redo);
+            let (cx, cy, rr) = (0.5f32, 0.54f32, 0.27f32);
+            let at = |deg: f32| {
+                let t = deg.to_radians();
+                let (mut x, y) = (cx + rr * t.cos(), cy - rr * t.sin());
+                if flip {
+                    x = 1.0 - x;
+                }
+                (x, y)
+            };
+            let arc: Vec<(f32, f32)> = (0..=16).map(|k| at(-60.0 + 220.0 * k as f32 / 16.0)).collect();
+            painter.add(Shape::line(pts(&arc), Stroke::new(st.width * 1.3, hue(blue))));
+            let end = arc[arc.len() - 1];
+            let prev = arc[arc.len() - 2];
+            let (dx, dy) = (end.0 - prev.0, end.1 - prev.1);
+            let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+            let (ux, uy) = (dx / len, dy / len);
+            let (nx, ny) = (-uy, ux);
+            let (h, wdt) = (0.15, 0.085);
+            let base = (end.0 - ux * h, end.1 - uy * h);
+            let a = (base.0 + nx * wdt, base.1 + ny * wdt);
+            let b = (base.0 - nx * wdt, base.1 - ny * wdt);
+            painter.add(Shape::convex_polygon(pts(&[end, a, b]), hue(blue), Stroke::NONE));
         }
     }
 }
