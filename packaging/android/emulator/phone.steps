@@ -1,0 +1,13 @@
+# First look: what the app shows when it opens, upright and lying down, and what a tap on the
+# middle of the screen and some typing do.
+shot arranque
+rotate 1
+shot apaisado
+tap 0.5 0.5
+shot toque-centro
+text x=2+3
+shot texto
+key 66
+shot intro
+rotate 0
+shot vertical
