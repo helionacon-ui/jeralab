@@ -41,6 +41,8 @@ pub(crate) enum Tone {
     Comment,
     Text,
     Number,
+    /// A line that starts with `%%`: a section header, like MATLAB's cells.
+    Section,
 }
 
 /// Splits script text into runs of one tone each; the runs cover the text in order.
@@ -55,7 +57,10 @@ pub(crate) fn tones(src: &str) -> Vec<(Tone, &str)> {
         let c = b[i];
         if c == b'%' || c == b'#' {
             let z = src[i..].find('\n').map_or(b.len(), |k| i + k);
-            push(src, &mut out, Tone::Comment, i, z, &mut plain_from);
+            // `%%` as the first non-space on its line is a section header, not a plain comment.
+            let line_start = src[..i].rfind('\n').map_or(0, |k| k + 1);
+            let section = c == b'%' && b.get(i + 1) == Some(&b'%') && src[line_start..i].trim().is_empty();
+            push(src, &mut out, if section { Tone::Section } else { Tone::Comment }, i, z, &mut plain_from);
             i = z;
             continue;
         }
@@ -136,8 +141,15 @@ pub(crate) fn job(src: &str, font: &FontId) -> LayoutJob {
             Tone::Comment => pal.comment,
             Tone::Text => pal.string,
             Tone::Number => pal.number,
+            Tone::Section => pal.accent,
         };
-        job.append(text, 0.0, TextFormat { font_id: font.clone(), color, ..Default::default() });
+        let mut fmt = TextFormat { font_id: font.clone(), color, ..Default::default() };
+        if tone == Tone::Section {
+            // A section header stands out: a band and an underline, like MATLAB's cell divider.
+            fmt.background = pal.header;
+            fmt.underline = egui::Stroke::new(1.0, pal.accent);
+        }
+        job.append(text, 0.0, fmt);
     }
     job
 }
@@ -150,6 +162,13 @@ impl App {
                 ui.set_width(ui.available_width());
                 if icons::wide(ui, Icon::Run, "Ejecutar", false).on_hover_text("F5").clicked() {
                     self.run_editor();
+                    self.page = crate::Page::Commands;
+                }
+                if icons::wide(ui, Icon::Run, "Ejecutar sección", false)
+                    .on_hover_text("Ejecuta solo la sección (entre líneas %%) donde está el cursor · Ctrl+Intro")
+                    .clicked()
+                {
+                    self.run_section();
                     self.page = crate::Page::Commands;
                 }
                 if icons::wide(ui, Icon::NewScript, "Nuevo", false).on_hover_text("Abre otra pestaña").clicked() {
@@ -227,10 +246,19 @@ impl App {
                 }
             }
         }
-        // Keyboard, like MATLAB: Ctrl+R comments, Ctrl+T uncomments.
+        // Keyboard, like MATLAB: Ctrl+R comments, Ctrl+T uncomments, Ctrl+Intro runs the section.
         if self.typing == crate::Typing::Editor {
-            let (r, t) = ui.input(|i| (i.modifiers.command && i.key_pressed(egui::Key::R), i.modifiers.command && i.key_pressed(egui::Key::T)));
-            if r {
+            let (r, t, section) = ui.input(|i| {
+                (
+                    i.modifiers.command && i.key_pressed(egui::Key::R),
+                    i.modifiers.command && i.key_pressed(egui::Key::T),
+                    i.modifiers.command && i.key_pressed(egui::Key::Enter),
+                )
+            });
+            if section {
+                self.run_section();
+                self.page = crate::Page::Commands;
+            } else if r {
                 self.comment_selection(Comment::On);
             } else if t {
                 self.comment_selection(Comment::Off);
@@ -357,6 +385,17 @@ mod tests {
         assert_eq!(of(Tone::Keyword), ["if", "end"]);
         assert_eq!(of(Tone::Comment), ["% nota 'x'"]);
         assert_eq!(of(Tone::Number), ["2.5"]);
+    }
+
+    #[test]
+    fn double_percent_at_line_start_is_a_section_not_a_comment() {
+        let src = "%% Primera parte\nx = 1;\n  %% Segunda\ny = x %% no es sección aquí";
+        let runs = tones(src);
+        assert_eq!(runs.iter().map(|(_, t)| *t).collect::<String>(), src);
+        let of = |tone: Tone| runs.iter().filter(|(t, _)| *t == tone).map(|(_, s)| *s).collect::<Vec<_>>();
+        // Section headers at the start of a line (even indented); the inline %% stays a comment.
+        assert_eq!(of(Tone::Section), ["%% Primera parte", "%% Segunda"]);
+        assert_eq!(of(Tone::Comment), ["%% no es sección aquí"]);
     }
 }
 

@@ -4,7 +4,7 @@
 REFERENCE = [
 ("Lenguaje", "La sintaxis es la habitual de los scripts .m. Un punto y coma al final oculta el resultado. Al escribir en la ventana de comandos o en el editor aparece una fila de sugerencias (autocompletar): toca una para completar el nombre. El editor admite varias pestañas, un script por pestaña.", [
  ("x = 5", "Asigna. Sin ; muestra el resultado; ans guarda el último valor sin nombre."),
- ("% comentario   %{ ... %}", "Comentario de línea y de bloque. %% separa secciones."),
+ ("% comentario   %{ ... %}", "Comentario de línea y de bloque. Una línea que empieza por %% abre una sección; «Ejecutar sección» (Ctrl+Intro) corre solo esa."),
  ("[1 2 3]   [1 2; 3 4]", "Vector fila y matriz: espacios o comas separan columnas; ; separa filas."),
  ("a:b   a:paso:b", "Rango: 0:0.1:1 va de 0 a 1 de 0,1 en 0,1."),
  ("A(i,j)  A(k)  A(:,1)  A(end)", "Índices desde 1. : es toda la fila o columna; end, el último."),

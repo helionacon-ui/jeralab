@@ -589,6 +589,51 @@ impl App {
         }
     }
 
+    /// Runs only the section around the cursor, like MATLAB's «Run Section»: a section runs from a
+    /// line that starts with `%%` up to (but not including) the next such line.
+    pub(crate) fn run_section(&mut self) {
+        let lines: Vec<&str> = self.script.split('\n').collect();
+        if lines.is_empty() {
+            return;
+        }
+        // The caret's line, from the character offset of the selection (or the end of the script).
+        let caret = self.editor_sel.map(|(a, b)| a.max(b)).unwrap_or_else(|| self.script.chars().count());
+        let mut acc = 0usize;
+        let mut cl = 0usize;
+        for (idx, l) in lines.iter().enumerate() {
+            let next = acc + l.chars().count() + 1;
+            if caret < next {
+                cl = idx;
+                break;
+            }
+            acc = next;
+            cl = idx;
+        }
+        let is_sec = |l: &str| l.trim_start().starts_with("%%");
+        let mut a = cl;
+        while a > 0 && !is_sec(lines[a]) {
+            a -= 1;
+        }
+        let mut b = a + 1;
+        while b < lines.len() && !is_sec(lines[b]) {
+            b += 1;
+        }
+        let section = lines[a..b].join("\n");
+        if section.trim().is_empty() {
+            self.say("La sección está vacía.", false);
+            return;
+        }
+        let title = lines[a].trim_start().strip_prefix("%%").map(|t| t.trim()).filter(|t| !t.is_empty());
+        let label = match title {
+            Some(t) => format!("sección: {t}"),
+            None => "sección".to_string(),
+        };
+        self.log(EntryKind::Input, format!(">> {label}"));
+        if self.run_code(&section, true) {
+            self.say(format!("{label} ejecutada"), false);
+        }
+    }
+
     /// Opens the windows of figures that are new or have changed since the last look.
     fn notice_figures(&mut self) {
         let marks: Vec<u64> = self
@@ -1146,7 +1191,7 @@ VENTANA DE COMANDOS
 Escribe tras >> y pulsa Intro. Sin punto y coma al final se muestra el resultado. Las flechas arriba y abajo recorren el historial. El nombre de un script guardado lo ejecuta.
 
 EDITOR
-Scripts .m con colores. «Ejecutar» (F5) lo corre en el espacio de trabajo. Puedes tener varios scripts abiertos a la vez: cada pestaña es uno; «+» abre otra y «×» la cierra.
+Scripts .m con colores. «Ejecutar» (F5) lo corre en el espacio de trabajo. Puedes tener varios scripts abiertos a la vez: cada pestaña es uno; «+» abre otra y «×» la cierra. Una línea que empieza por %% abre una sección (como en MATLAB): «Ejecutar sección» (Ctrl+Intro) corre solo la sección donde está el cursor.
 
 MODELO
 • Toca un bloque de la biblioteca para añadirlo; arrastra un bloque para moverlo, el fondo para desplazarte, pellizca para ampliar.
