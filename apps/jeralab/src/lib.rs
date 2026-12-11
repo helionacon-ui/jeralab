@@ -1696,10 +1696,19 @@ mod android {
                 return None;
             }
             let action = env.call_method(&intent, "getAction", "()Ljava/lang/String;", &[]).ok()?.l().ok()?;
-            if string_of(&mut env, action).as_deref() != Some("android.intent.action.VIEW") {
-                return None;
-            }
-            let uri = env.call_method(&intent, "getData", "()Landroid/net/Uri;", &[]).ok()?.l().ok()?;
+            let action = string_of(&mut env, action);
+            // «Abrir con» passes the file as the intent's data; «Compartir» passes it as EXTRA_STREAM.
+            let uri = match action.as_deref() {
+                Some("android.intent.action.VIEW") => env.call_method(&intent, "getData", "()Landroid/net/Uri;", &[]).ok()?.l().ok()?,
+                Some("android.intent.action.SEND") => {
+                    let key = jstr(&mut env, "android.intent.extra.STREAM").ok()?;
+                    env.call_method(&intent, "getParcelableExtra", "(Ljava/lang/String;)Landroid/os/Parcelable;", &[JValue::Object(&key)])
+                        .ok()?
+                        .l()
+                        .ok()?
+                }
+                _ => return None,
+            };
             if uri.is_null() {
                 return None;
             }

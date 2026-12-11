@@ -33,16 +33,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- «Abrir con JeraMath»: a file manager can hand a script (.m) to the app, which
-                 reads it through the granted URI, no storage permission needed. -->
+            <!-- «Abrir con JeraMath»: any file manager can hand a file to the app, which reads it
+                 through the granted URI, no storage permission needed. Broad on purpose so JeraMath
+                 always appears in the list for .m files (their MIME type is unreliable). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
                 <data android:scheme="file" />
-                <data android:mimeType="text/*" />
-                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- «Compartir con JeraMath»: the Share sheet always lists apps, a reliable fallback. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
     </application>
