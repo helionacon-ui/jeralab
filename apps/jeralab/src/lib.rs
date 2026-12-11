@@ -72,6 +72,10 @@ pub trait Platform {
     fn read_download(&self, _name: &str) -> Result<Vec<u8>, String> {
         Err("no disponible".into())
     }
+    /// A file just handed to the app via «Abrir con»/«Compartir», if there is a new one.
+    fn take_opened_file(&self) -> Option<(String, Vec<u8>)> {
+        None
+    }
 }
 
 pub struct NoPlatform;
@@ -1335,6 +1339,13 @@ impl eframe::App for App {
             self.touch = touch;
         }
         self.handle_back(ctx);
+        // A file opened from a file manager with «Abrir con» or «Compartir».
+        if let Some((name, bytes)) = self.platform.take_opened_file() {
+            let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("importado").to_string();
+            let _ = self.store.import_file(&name, &bytes);
+            self.load_script(&stem, jeralab_engine::mlang::interp::decode_text(&bytes));
+            self.say(format!("Abierto {name}"), false);
+        }
         // Undo/redo for the model editor, when not typing in a field.
         if (self.page == Page::Model || self.top_tab == TopTab::Model) && !ctx.egui_wants_keyboard_input() {
             let (undo, redo) = ctx.input(|i| {
@@ -1438,6 +1449,9 @@ mod android {
         }
         fn read_download(&self, name: &str) -> Result<Vec<u8>, String> {
             dl::read(&self.0, name)
+        }
+        fn take_opened_file(&self) -> Option<(String, Vec<u8>)> {
+            dl::take_new_opened(&self.0)
         }
     }
 
@@ -1686,8 +1700,13 @@ mod android {
             name
         }
 
-        /// If the app was opened on a file («Abrir con JeraMath»), returns its name and bytes.
-        pub fn opened_file(app: &AndroidApp) -> Option<(String, Vec<u8>)> {
+        /// The URI of the last file opened, so a file isn't re-imported every frame.
+        static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+        /// If a NEW file has been handed to the app («Abrir con» or «Compartir»), returns its name
+        /// and bytes. Checked every frame, so it catches files opened while the app is running too
+        /// (MainActivity.onNewIntent keeps getIntent() up to date).
+        pub fn take_new_opened(app: &AndroidApp) -> Option<(String, Vec<u8>)> {
             let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
             let mut env = vm.attach_current_thread().ok()?;
             let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
@@ -1712,6 +1731,20 @@ mod android {
             if uri.is_null() {
                 return None;
             }
+            // Only act on a URI we haven't handled yet.
+            let uri_str = env
+                .call_method(&uri, "toString", "()Ljava/lang/String;", &[])
+                .ok()
+                .and_then(|v| v.l().ok())
+                .and_then(|o| string_of(&mut env, o))
+                .unwrap_or_default();
+            {
+                let mut last = LAST.lock().ok()?;
+                if *last == uri_str || uri_str.is_empty() {
+                    return None;
+                }
+                *last = uri_str;
+            }
             let resolver = env.call_method(&activity, "getContentResolver", "()Landroid/content/ContentResolver;", &[]).ok()?.l().ok()?;
             let name = display_name(&mut env, &resolver, &uri).unwrap_or_else(|| "importado.m".to_string());
             let is =
@@ -1734,25 +1767,11 @@ mod android {
         // archivos». The files go in a JeraMath folder inside it.
         let data_dir = app.external_data_path().or_else(|| app.internal_data_path()).unwrap_or_else(|| std::path::PathBuf::from("."));
         let store = super::files::Store::app_folder(&data_dir);
-        // If the app was opened on a file («Abrir con JeraMath» from a file manager), bring it in.
-        let opened = dl::opened_file(&app);
-        if let Some((name, bytes)) = &opened {
-            let _ = store.import_file(name, bytes);
-        }
         let settings = app.internal_data_path().map(|d| d.join("settings.ron"));
         let options = eframe::NativeOptions { android_app: Some(app.clone()), persistence_path: settings, ..Default::default() };
-        let result = eframe::run_native(
-            super::APP_ID,
-            options,
-            Box::new(move |cc| {
-                let mut jera = super::App::with_store(cc, Box::new(Activity(app)), store);
-                if let Some((name, bytes)) = opened {
-                    let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("importado").to_string();
-                    jera.load_script(&stem, jeralab_engine::mlang::interp::decode_text(&bytes));
-                }
-                Ok(Box::new(jera))
-            }),
-        );
+        // A file opened with «Abrir con»/«Compartir» is picked up every frame (see logic()).
+        let result =
+            eframe::run_native(super::APP_ID, options, Box::new(move |cc| Ok(Box::new(super::App::with_store(cc, Box::new(Activity(app)), store)))));
         if let Err(e) = result {
             log::error!("JeraMath stopped: {e}");
         }
