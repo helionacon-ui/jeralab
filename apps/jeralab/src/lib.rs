@@ -17,6 +17,7 @@ mod icons;
 mod model;
 pub mod plot;
 mod plots;
+mod reference;
 pub mod theme;
 
 use std::collections::HashMap;
@@ -115,6 +116,10 @@ pub(crate) enum Dialog {
     },
     ConfirmNewModel,
     Help,
+    /// The full command reference, inside the app: the current search text.
+    Reference {
+        query: String,
+    },
     /// Help by example: the chosen subject and example.
     Examples {
         subject: usize,
@@ -791,11 +796,20 @@ impl App {
                     }
                     ui.add_space(4.0);
                     ui.label(egui::RichText::new("Todos los comandos y cómo se usan:").strong());
-                    if ui.button("📄  Guardar manual (PDF)").on_hover_text("Lo guarda en «exportados» para abrirlo con tu lector de PDF").clicked()
-                    {
-                        self.save_manual();
-                        keep = false;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("📖  Ver en la app").on_hover_text("Lista de todos los comandos, bloques y límites, con buscador").clicked() {
+                            next = Some(Dialog::Reference { query: String::new() });
+                            swap = true;
+                        }
+                        if ui
+                            .button("📄  Guardar manual (PDF)")
+                            .on_hover_text("Lo guarda en «exportados» para abrirlo con tu lector de PDF")
+                            .clicked()
+                        {
+                            self.save_manual();
+                            keep = false;
+                        }
+                    });
                     ui.separator();
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                         ui.label(HELP);
@@ -803,6 +817,86 @@ impl App {
                     ui.horizontal(|ui| {
                         if ui.button("Ver ejemplos por asignatura").clicked() {
                             next = Some(Dialog::Examples { subject: 0, example: 0 });
+                            swap = true;
+                        }
+                        if ui.button("Cerrar").clicked() {
+                            keep = false;
+                        }
+                    });
+                }
+                Dialog::Reference { query } => {
+                    let pal = theme::palette(false);
+                    ui.heading("Todos los comandos");
+                    let mut q = query.clone();
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut q)
+                            .hint_text("Buscar: nombre o palabra (p. ej. bode, discreto, trayectoria)")
+                            .desired_width(f32::INFINITY),
+                    );
+                    if r.changed() {
+                        q = q.trim_start().to_string();
+                    }
+                    let ql = q.to_lowercase();
+                    let filtering = !ql.is_empty();
+                    let hit = |a: &str, b: &str| !filtering || a.to_lowercase().contains(&ql) || b.to_lowercase().contains(&ql);
+                    let mut shown = 0usize;
+                    egui::ScrollArea::vertical().max_height(420.0).auto_shrink([false, false]).show(ui, |ui| {
+                        // Comandos, por sección.
+                        for (title, intro, rows) in reference::REFERENCE {
+                            if !rows.iter().any(|r| hit(r.0, r.1)) {
+                                continue;
+                            }
+                            ui.add_space(6.0);
+                            ui.label(egui::RichText::new(*title).strong().color(pal.accent));
+                            if !filtering && !intro.is_empty() {
+                                ui.label(egui::RichText::new(*intro).small().color(pal.text_dim));
+                            }
+                            for r in rows.iter() {
+                                if hit(r.0, r.1) {
+                                    ui.label(egui::RichText::new(r.0).monospace().color(pal.text));
+                                    ui.label(egui::RichText::new(r.1).small().color(pal.text_dim));
+                                    shown += 1;
+                                }
+                            }
+                        }
+                        // Bloques del editor de modelos.
+                        if reference::BLOCKS.iter().any(|b| hit(b.0, b.1) || hit(b.2, "")) {
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new("BLOQUES DEL EDITOR DE MODELOS").strong().color(pal.accent));
+                            let mut last_cat = "";
+                            for b in reference::BLOCKS.iter() {
+                                if !(hit(b.0, b.1) || hit(b.2, "")) {
+                                    continue;
+                                }
+                                if b.0 != last_cat {
+                                    ui.label(egui::RichText::new(b.0).small().color(pal.text_dim));
+                                    last_cat = b.0;
+                                }
+                                ui.label(egui::RichText::new(format!("{}  —  {}", b.1, b.2)).color(pal.text));
+                                shown += 1;
+                            }
+                        }
+                        // Lo que no hay.
+                        if reference::MISSING.iter().any(|m| hit(m.0, m.1)) {
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new("LO QUE NO HAY (y la alternativa)").strong().color(pal.accent));
+                            for m in reference::MISSING.iter() {
+                                if hit(m.0, m.1) {
+                                    ui.label(egui::RichText::new(m.0).monospace().color(pal.text));
+                                    ui.label(egui::RichText::new(m.1).small().color(pal.text_dim));
+                                    shown += 1;
+                                }
+                            }
+                        }
+                        if shown == 0 {
+                            ui.label("Sin resultados. Prueba otra palabra.");
+                        }
+                    });
+                    next = Some(Dialog::Reference { query: q });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Volver a Ayuda").clicked() {
+                            next = Some(Dialog::Help);
                             swap = true;
                         }
                         if ui.button("Cerrar").clicked() {
