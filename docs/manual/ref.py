@@ -2,7 +2,7 @@
 """The reference of the manual: sections of (syntax, what it does)."""
 
 REFERENCE = [
-("Lenguaje", "La sintaxis es la habitual de los scripts .m. Un punto y coma al final oculta el resultado.", [
+("Lenguaje", "La sintaxis es la habitual de los scripts .m. Un punto y coma al final oculta el resultado. Al escribir en la ventana de comandos o en el editor aparece una fila de sugerencias (autocompletar): toca una para completar el nombre.", [
  ("x = 5", "Asigna. Sin ; muestra el resultado; ans guarda el último valor sin nombre."),
  ("% comentario   %{ ... %}", "Comentario de línea y de bloque. %% separa secciones."),
  ("[1 2 3]   [1 2; 3 4]", "Vector fila y matriz: espacios o comas separan columnas; ; separa filas."),

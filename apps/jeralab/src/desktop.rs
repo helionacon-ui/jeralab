@@ -405,10 +405,57 @@ impl App {
     // ----- panels -----
 
     /// The scrollback and, after it, the `>>` prompt where commands are typed.
+    /// The identifier being typed at the end of the prompt (for autocomplete).
+    fn prompt_word(&self) -> &str {
+        let bytes = self.input.as_bytes();
+        let mut i = bytes.len();
+        while i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_') {
+            i -= 1;
+        }
+        &self.input[i..]
+    }
+
+    /// Function and variable names that start with `word`, for autocomplete.
+    pub(crate) fn completions(&self, word: &str) -> Vec<String> {
+        if word.is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<String> = jeralab_engine::mlang::builtins::all_names()
+            .into_iter()
+            .map(ToString::to_string)
+            .chain(self.interp.vars.keys().cloned())
+            .filter(|n| n.len() > word.len() && n.starts_with(word))
+            .collect();
+        out.sort();
+        out.dedup();
+        out.truncate(8);
+        out
+    }
+
     pub(crate) fn command_window(&mut self, ui: &mut egui::Ui) {
         let pal = theme::palette(false);
         let mono = egui::TextStyle::Monospace;
         let touch_row = self.touch;
+        // Autocomplete: names that match what is being typed; tap one to finish the word.
+        let word = self.prompt_word().to_string();
+        let sugg = if self.typing == Typing::Prompt { self.completions(&word) } else { Vec::new() };
+        if !sugg.is_empty() {
+            egui::Panel::bottom("prompt_sugg").frame(egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(6, 3))).show(
+                ui,
+                |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for name in &sugg {
+                            if ui.add(egui::Button::new(RichText::new(name).monospace().color(pal.accent)).fill(Color32::WHITE)).clicked() {
+                                let keep = self.input.len() - word.len();
+                                self.input.truncate(keep);
+                                self.input.push_str(name);
+                                self.focus_prompt = true;
+                            }
+                        }
+                    });
+                },
+            );
+        }
         if touch_row {
             // On a touch screen: history and run buttons, as there are no arrow keys.
             egui::Panel::bottom("prompt_keys").frame(egui::Frame::new()).show(ui, |ui| {

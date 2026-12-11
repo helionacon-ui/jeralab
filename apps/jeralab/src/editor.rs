@@ -174,6 +174,26 @@ impl App {
                 }
             });
         });
+        // Autocomplete: names that match the word at the cursor; tap one to finish it.
+        if self.typing == crate::Typing::Editor {
+            let (start, cursor, word) = self.script_word_at_cursor();
+            if !word.is_empty() {
+                let sugg = self.completions(&word);
+                if !sugg.is_empty() {
+                    egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(6, 3)).show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            for name in &sugg {
+                                if ui.add(egui::Button::new(RichText::new(name).monospace().color(pal.accent)).fill(egui::Color32::WHITE)).clicked() {
+                                    let mut chars: Vec<char> = self.script.chars().collect();
+                                    chars.splice(start..cursor, name.chars());
+                                    self.script = chars.into_iter().collect();
+                                }
+                            }
+                        });
+                    });
+                }
+            }
+        }
         // Keyboard, like MATLAB: Ctrl+R comments, Ctrl+T uncomments.
         if self.typing == crate::Typing::Editor {
             let (r, t) = ui.input(|i| (i.modifiers.command && i.key_pressed(egui::Key::R), i.modifiers.command && i.key_pressed(egui::Key::T)));
@@ -236,6 +256,17 @@ impl App {
     fn comment_selection(&mut self, what: Comment) {
         let sel = self.editor_sel.unwrap_or((0, 0));
         self.script = comment_lines(&self.script, sel, what);
+    }
+
+    /// The identifier being typed at the cursor in the editor: (start char, cursor char, word).
+    fn script_word_at_cursor(&self) -> (usize, usize, String) {
+        let chars: Vec<char> = self.script.chars().collect();
+        let cursor = self.editor_sel.map_or(chars.len(), |(a, b)| a.max(b)).min(chars.len());
+        let mut start = cursor;
+        while start > 0 && (chars[start - 1].is_alphanumeric() || chars[start - 1] == '_') {
+            start -= 1;
+        }
+        (start, cursor, chars[start..cursor].iter().collect())
     }
 }
 
