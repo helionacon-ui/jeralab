@@ -269,7 +269,7 @@ pub(crate) fn tall(ui: &mut egui::Ui, icon: Icon, label: &str, size: egui::Vec2,
     } else if resp.is_pointer_button_down_on() {
         pal.header
     } else if resp.hovered() || resp.has_focus() {
-        Color32::WHITE
+        pal.chrome
     } else {
         Color32::TRANSPARENT
     };
@@ -306,7 +306,7 @@ pub(crate) fn wide(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> egui
     } else if resp.is_pointer_button_down_on() {
         pal.header
     } else {
-        Color32::WHITE
+        pal.panel
     };
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 5.0, fill);
