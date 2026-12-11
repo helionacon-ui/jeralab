@@ -332,6 +332,152 @@ fn subst(e: &Ex, name: &str, with: &Ex) -> Ex {
     }
 }
 
+/// The expressions in a value given as a list: a cell, a vector or matrix, or a single one.
+fn ex_list(v: &Value) -> R<Vec<Ex>> {
+    match v {
+        Value::Cell(c) => c.items.iter().map(to_ex).collect(),
+        other => {
+            let e = to_ex(other)?;
+            Ok(mat_parts(&e).map_or(vec![e], |(_, _, items)| items))
+        }
+    }
+}
+
+/// `e` with every part equal to `old` replaced.
+fn replace_ex(e: &Ex, old: &Ex, with: &Ex) -> Ex {
+    if e == old || (matches!(e, Ex::Add(_) | Ex::Mul(_) | Ex::Fn(..)) && canon(e) == canon(old)) {
+        return with.clone();
+    }
+    match e {
+        Ex::Num(_) | Ex::Var(_) => e.clone(),
+        Ex::Add(v) => v.iter().fold(Ex::Num(0.0), |acc, x| add(acc, replace_ex(x, old, with))),
+        Ex::Mul(v) => v.iter().fold(Ex::Num(1.0), |acc, x| mul(acc, replace_ex(x, old, with))),
+        Ex::Pow(b, x) => pow(replace_ex(b, old, with), replace_ex(x, old, with)),
+        Ex::Fn(n, a) if a.len() == 1 => func(n, replace_ex(&a[0], old, with)),
+        Ex::Fn(n, a) => Ex::Fn(n.clone(), a.iter().map(|x| replace_ex(x, old, with)).collect()),
+    }
+}
+
+/// The expression with the terms of every sum and product in one fixed order, to compare two
+/// that differ only in the order they were written.
+fn canon(e: &Ex) -> Ex {
+    let sorted = |v: &[Ex]| {
+        let mut out: Vec<Ex> = v.iter().map(canon).collect();
+        out.sort_by_key(|x| format!("{x:?}"));
+        out
+    };
+    match e {
+        Ex::Add(v) => Ex::Add(sorted(v)),
+        Ex::Mul(v) => Ex::Mul(sorted(v)),
+        Ex::Pow(b, x) => Ex::Pow(Box::new(canon(b)), Box::new(canon(x))),
+        Ex::Fn(n, a) => Ex::Fn(n.clone(), a.iter().map(canon).collect()),
+        other => other.clone(),
+    }
+}
+
+/// a + b, written in the same order whichever comes first.
+fn ordered_sum(a: &Ex, b: &Ex) -> Ex {
+    if format!("{a:?}") > format!("{b:?}") { add(b.clone(), a.clone()) } else { add(a.clone(), b.clone()) }
+}
+
+/// A term as its number and its other factors.
+fn term_parts(t: &Ex) -> (f64, Vec<Ex>) {
+    match t {
+        Ex::Num(v) => (*v, Vec::new()),
+        Ex::Mul(fs) => {
+            let mut c = 1.0;
+            let mut rest = Vec::new();
+            for f in fs {
+                match f {
+                    Ex::Num(v) => c *= v,
+                    other => rest.push(other.clone()),
+                }
+            }
+            (c, rest)
+        }
+        other => (1.0, vec![other.clone()]),
+    }
+}
+
+fn trig_arg<'a>(e: &'a Ex, name: &str) -> Option<&'a Ex> {
+    match e {
+        Ex::Fn(n, a) if n == name && a.len() == 1 => Some(&a[0]),
+        _ => None,
+    }
+}
+
+/// Sums of products of sines and cosines written as the sine or cosine of a sum:
+/// cos a cos b − sin a sin b = cos(a + b), sin a cos b + cos a sin b = sin(a + b), and the
+/// ones with the other sign. Applied until nothing more joins.
+fn contract_trig(e: &Ex) -> Ex {
+    let e = match e {
+        Ex::Add(v) => v.iter().fold(Ex::Num(0.0), |acc, x| add(acc, contract_trig(x))),
+        Ex::Mul(v) => v.iter().fold(Ex::Num(1.0), |acc, x| mul(acc, contract_trig(x))),
+        Ex::Pow(b, x) => pow(contract_trig(b), contract_trig(x)),
+        Ex::Fn(n, a) if a.len() == 1 => func(n, contract_trig(&a[0])),
+        Ex::Fn(n, a) => Ex::Fn(n.clone(), a.iter().map(contract_trig).collect()),
+        other => other.clone(),
+    };
+    let Ex::Add(terms) = &e else { return e };
+    let parts: Vec<(f64, Vec<Ex>)> = terms.iter().map(term_parts).collect();
+    // The two trigonometric factors of a term taken out, in every way: (kinds, a, b, rest).
+    let splits = |fs: &[Ex]| -> Vec<(bool, bool, Ex, Ex, Vec<Ex>)> {
+        let mut out = Vec::new();
+        for i in 0..fs.len() {
+            for j in 0..fs.len() {
+                if i == j {
+                    continue;
+                }
+                for (si, sj) in [(false, false), (true, true), (true, false)] {
+                    let (ni, nj) = (if si { "sin" } else { "cos" }, if sj { "sin" } else { "cos" });
+                    if let (Some(a), Some(b)) = (trig_arg(&fs[i], ni), trig_arg(&fs[j], nj)) {
+                        if si == sj && i > j {
+                            continue;
+                        }
+                        let rest: Vec<Ex> = fs.iter().enumerate().filter(|(k, _)| *k != i && *k != j).map(|(_, f)| f.clone()).collect();
+                        out.push((si, sj, a.clone(), b.clone(), rest));
+                    }
+                }
+            }
+        }
+        out
+    };
+    for i in 0..parts.len() {
+        for j in 0..parts.len() {
+            if i == j || parts[i].0.abs() != parts[j].0.abs() || parts[i].0 == 0.0 {
+                continue;
+            }
+            let same = parts[i].0 == parts[j].0;
+            for (si, sj, a, b, rest) in splits(&parts[i].1) {
+                for (ti, tj, a2, b2, rest2) in splits(&parts[j].1) {
+                    if rest != rest2 {
+                        continue;
+                    }
+                    let joined = if !si && !sj && ti && tj && ((a == a2 && b == b2) || (a == b2 && b == a2)) {
+                        // cos a cos b ∓ sin a sin b
+                        Some(func("cos", if same { add(a.clone(), mul(Ex::Num(-1.0), b.clone())) } else { ordered_sum(&a, &b) }))
+                    } else if si && !sj && ti && !tj && a == b2 && b == a2 {
+                        // sin a cos b ± sin b cos a
+                        Some(func("sin", if !same { add(a.clone(), mul(Ex::Num(-1.0), b.clone())) } else { ordered_sum(&a, &b) }))
+                    } else {
+                        None
+                    };
+                    if let Some(joined) = joined {
+                        let mut out = rest.iter().fold(mul(Ex::Num(parts[i].0), joined), |acc, f| mul(acc, f.clone()));
+                        for (k, t) in terms.iter().enumerate() {
+                            if k != i && k != j {
+                                out = add(out, t.clone());
+                            }
+                        }
+                        return contract_trig(&out);
+                    }
+                }
+            }
+        }
+    }
+    e
+}
+
 fn vars_of(e: &Ex, out: &mut Vec<String>) {
     match e {
         Ex::Var(n) => {
@@ -1053,7 +1199,7 @@ fn simplify_ex(e: &Ex) -> Ex {
     {
         return Ex::Num(v);
     }
-    expand(e)
+    contract_trig(&expand(e))
 }
 
 fn partfrac(e: &Ex, v: &str) -> R<Ex> {
@@ -1400,6 +1546,13 @@ pub fn unary(op: &str, s: &Sym) -> R<Value> {
 }
 
 pub fn concat(rows: &[Vec<Value>]) -> R<Value> {
+    // [v; x] with v still empty (v = sym([])) is x.
+    let kept: Vec<Vec<Value>> = rows
+        .iter()
+        .map(|r| r.iter().filter(|v| !matches!(v, Value::Num(m) if m.is_empty())).cloned().collect::<Vec<Value>>())
+        .filter(|r| !r.is_empty())
+        .collect();
+    let rows = kept.as_slice();
     let all: Vec<&Value> = rows.iter().flatten().collect();
     if all.len() == 1 {
         return Ok(all[0].clone());
@@ -1442,6 +1595,41 @@ pub fn concat(rows: &[Vec<Value>]) -> R<Value> {
         at += r;
     }
     Ok(symv(mat_new(total, cols, items)))
+}
+
+/// `A(r, c) = x` where A or x is symbolic: A with that element set, grown if it has to.
+/// `single` is a position given with one index, which counts along a vector.
+pub fn assign_element(base: Option<&Value>, pos: (usize, usize), rhs: &Value) -> R<Value> {
+    let (mut rows, mut cols, mut items) = match base {
+        None => (0, 0, Vec::new()),
+        Some(Value::Num(m)) if m.is_empty() => (0, 0, Vec::new()),
+        Some(v) => {
+            let e = to_ex(v)?;
+            mat_parts(&e).unwrap_or((1, 1, vec![e]))
+        }
+    };
+    let value = to_ex(rhs)?;
+    if mat_parts(&value).is_some() {
+        return Err("a symbolic matrix takes one element at a time: A(i, j) = x".into());
+    }
+    let (r, c) = pos;
+    if r >= rows || c >= cols {
+        let (nr, nc) = (rows.max(r + 1), cols.max(c + 1));
+        let mut grown = vec![Ex::Num(0.0); nr * nc];
+        for j in 0..cols {
+            for i in 0..rows {
+                grown[j * nr + i] = items[j * rows + i].clone();
+            }
+        }
+        (rows, cols, items) = (nr, nc, grown);
+    }
+    items[c * rows + r] = value;
+    Ok(symv(mat_new(rows, cols, items)))
+}
+
+/// Rows and columns: of the matrix, or 1 by 1.
+pub fn shape(s: &Sym) -> (usize, usize) {
+    mat_parts(&s.0).map_or((1, 1), |(r, c, _)| (r, c))
 }
 
 /// f(2) on an expression of one variable.
@@ -1491,6 +1679,10 @@ pub fn call_sym(s: &Sym, args: &[Value]) -> R<Value> {
             }
             _ => Err("a symbolic matrix takes one or two indices".into()),
         };
+    }
+    if matches!(s.0, Ex::Var(_)) && args.iter().all(|a| matches!(a, Value::Num(m) if m.is_scalar() && m.data[0] == 1.0)) {
+        // A single symbol is a 1x1 matrix: x(1) is x.
+        return Ok(symv(s.0.clone()));
     }
     let mut vs = Vec::new();
     vars_of(&s.0, &mut vs);
@@ -1575,6 +1767,8 @@ pub fn builtin(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Opti
                 | "limit"
                 | "taylor"
                 | "partfrac"
+                | "vpa"
+                | "double"
         )
         && let Some(Value::Sym(first)) = args.first()
         && let Some((rows, cols, items)) = mat_parts(&first.0)
@@ -1591,6 +1785,14 @@ pub fn builtin(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Opti
                 Some(Err(e)) => return Some(Err(e)),
                 _ => return Some(Err(format!("{name}: no result for an element of the matrix"))),
             }
+        }
+        if name == "double" {
+            // Numbers, as a numeric matrix.
+            let data: Option<Vec<f64>> = out.iter().map(|e| eval_num(e, &BTreeMap::new())).collect();
+            return Some(match data {
+                Some(d) => Ok(vec![Value::Num(crate::mlang::Matrix::new(rows, cols, d))]),
+                None => Err("double: the matrix still has variables (use subs first)".into()),
+            });
         }
         return Some(Ok(vec![symv(mat_new(rows, cols, out))]));
     }
@@ -1644,7 +1846,11 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             }
             Ok(Vec::new())
         }
-        "sym" => Ok(vec![symv(sym_arg(args, 0, f)?)]),
+        "sym" => match args.first() {
+            // sym([]): nothing yet; rows are added to it later.
+            Some(Value::Num(m)) if m.is_empty() => Ok(vec![Value::Num(m.clone())]),
+            _ => Ok(vec![symv(sym_arg(args, 0, f)?)]),
+        },
         "laplace" => {
             let e = sym_arg(args, 0, f)?;
             let t = var_arg(args, 1).or_else(|| default_var(&e, &["t"])).unwrap_or_else(|| "t".into());
@@ -1728,9 +1934,21 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
                 let with = sym_arg(args, 1, f)?;
                 return Ok(vec![symv(simplify_light(subst(&e, &v, &with)))]);
             }
-            let v = var_arg(args, 1).ok_or("subs(f, var, value)")?;
-            let with = sym_arg(args, 2, f)?;
-            Ok(vec![symv(simplify_light(subst(&e, &v, &with)))])
+            // subs(f, old, new): a variable, an expression, or lists of them (vectors, cells).
+            let (olds, news) = (ex_list(&args[1])?, ex_list(&args[2])?);
+            if news.len() != olds.len() && news.len() != 1 {
+                return Err(format!("subs: {} thing(s) to replace and {} value(s)", olds.len(), news.len()));
+            }
+            // All at once: first to placeholders, so that a new value is not replaced in turn.
+            let mut out = e;
+            for (k, old) in olds.iter().enumerate() {
+                out = replace_ex(&out, old, &Ex::Var(format!("\u{1}{k}")));
+            }
+            for k in 0..olds.len() {
+                let with = if news.len() == 1 { &news[0] } else { &news[k] };
+                out = subst(&out, &format!("\u{1}{k}"), with);
+            }
+            Ok(vec![symv(simplify_light(out))])
         }
         "simplify" | "simple" => Ok(vec![symv(simplify_ex(&sym_arg(args, 0, f)?))]),
         "expand" => Ok(vec![symv(expand(&sym_arg(args, 0, f)?))]),
@@ -1836,8 +2054,8 @@ fn sym_call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             vars_of(&e, &mut vs);
             vs.sort();
             let n = vs.len();
-            let items = vs.into_iter().map(|v| symv(Ex::Var(v))).collect();
-            Ok(vec![Value::Cell(Box::new(crate::mlang::value::Cell { rows: 1, cols: n, items }))])
+            let mut items: Vec<Ex> = vs.into_iter().map(Ex::Var).collect();
+            Ok(vec![if n == 1 { symv(items.remove(0)) } else { symv(mat_new(1, n, items)) }])
         }
         "isSymType" => Ok(vec![Value::scalar(1.0)]),
         "matlabFunction" => {

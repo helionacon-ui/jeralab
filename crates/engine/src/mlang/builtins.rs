@@ -172,6 +172,7 @@ pub fn exists(name: &str) -> bool {
         || super::builtins_x::NAMES.contains(&name)
         || super::builtins_stats::NAMES.contains(&name)
         || super::builtins_design::NAMES.contains(&name)
+        || super::builtins_compat::NAMES.contains(&name)
         || super::builtins_robot::NAMES.contains(&name)
         || super::builtins_ctrl::NAMES.contains(&name)
         || crate::sym::NAMES.contains(&name)
@@ -185,6 +186,7 @@ pub fn all_names() -> Vec<&'static str> {
         .chain(super::builtins_x::NAMES)
         .chain(super::builtins_stats::NAMES)
         .chain(super::builtins_design::NAMES)
+        .chain(super::builtins_compat::NAMES)
         .chain(super::builtins_robot::NAMES)
         .chain(super::builtins_ctrl::NAMES)
         .chain(crate::sym::NAMES)
@@ -479,6 +481,9 @@ pub(crate) fn rng_next(it: &mut Interp) -> f64 {
 }
 
 pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Value>> {
+    if let Some(r) = super::builtins_compat::call(it, name, args, nout) {
+        return r;
+    }
     if let Some(r) = super::builtins_design::call(it, name, args, nout) {
         return r;
     }
@@ -582,8 +587,34 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
             )?))
         }
         "nchoosek" => {
-            let n = arg_s(args, 0, f)?;
             let k = arg_s(args, 1, f)?;
+            let set = arg_m(args, 0, f)?;
+            if set.len() > 1 {
+                // nchoosek(v, k): every way of taking k of the elements, one per row.
+                let (n, k) = (set.len(), k as usize);
+                if k == 0 || k > n || n > 20 {
+                    return Err("nchoosek(v, k): k goes from 1 to the number of elements, and v has 20 at most".into());
+                }
+                let mut rows: Vec<Vec<f64>> = Vec::new();
+                let mut pick: Vec<usize> = (0..k).collect();
+                loop {
+                    rows.push(pick.iter().map(|i| set.data[*i]).collect());
+                    // The next combination in order: move the last index that can still move.
+                    let Some(at) = (0..k).rev().find(|&i| pick[i] < n - k + i) else { break };
+                    pick[at] += 1;
+                    for i in at + 1..k {
+                        pick[i] = pick[i - 1] + 1;
+                    }
+                }
+                let mut out = Matrix::filled(rows.len(), k, 0.0);
+                for (i, row) in rows.iter().enumerate() {
+                    for (j, v) in row.iter().enumerate() {
+                        out.set(i, j, *v);
+                    }
+                }
+                return Ok(nm(out));
+            }
+            let n = arg_s(args, 0, f)?;
             Ok(m1((0..k as u64).fold(1.0, |acc, i| acc * (n - i as f64) / (i as f64 + 1.0)).round()))
         }
         "rows" => Ok(m1(arg_m(args, 0, f)?.rows as f64)),

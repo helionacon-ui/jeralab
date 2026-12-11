@@ -123,13 +123,15 @@ impl App {
                     }
                     ui.separator();
                     ui.label(RichText::new("Ejemplos").small().weak());
-                    for d in diagram::examples() {
-                        if ui.button(&d.name).clicked() {
-                            self.diagram = d;
-                            self.after_new_model();
-                            ui.close();
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        for d in diagram::examples() {
+                            if ui.button(d.name.replace('_', " ")).clicked() {
+                                self.diagram = d;
+                                self.after_new_model();
+                                ui.close();
+                            }
                         }
-                    }
+                    });
                 });
                 if let Some(b) = self.selected.and_then(|id| self.diagram.block(id)) {
                     let (id, name) = (b.id, b.name.clone());

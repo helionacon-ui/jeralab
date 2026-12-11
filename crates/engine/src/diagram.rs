@@ -443,5 +443,288 @@ pub fn examples() -> Vec<Diagram> {
     let _ = d.connect(Port { block: c, port: 0 }, Port { block: sc, port: 1 });
     out.push(d);
 
+    // More examples, as tables: the blocks with their place and parameters, then the wires
+    // (from block, to block, to input).
+    type Blocks<'a> = &'a [(Kind, [f32; 2], &'a [&'a str])];
+    let table = |name: &str, stop: &str, step: &str, blocks: Blocks, wires: &[(usize, usize, usize)]| {
+        let mut d = Diagram { name: name.into(), stop_time: stop.into(), ..Default::default() };
+        if !step.is_empty() {
+            d.step = step.into();
+        }
+        let ids: Vec<u32> = blocks
+            .iter()
+            .map(|(kind, pos, params)| {
+                let id = d.add(*kind, *pos);
+                if let Some(b) = d.block_mut(id)
+                    && !params.is_empty()
+                {
+                    b.params = params.iter().map(ToString::to_string).collect();
+                }
+                id
+            })
+            .collect();
+        for (from, to, port) in wires {
+            let _ = d.connect(Port { block: ids[*from], port: 0 }, Port { block: ids[*to], port: *port });
+        }
+        d
+    };
+
+    // Second-order system: overshoot and settling.
+    out.push(table(
+        "segundo_orden",
+        "6",
+        "",
+        &[
+            (Kind::Step, [80.0, 120.0], &["0", "0", "1"]),
+            (Kind::TransferFn, [320.0, 120.0], &["[4]", "[1 1.2 4]"]),
+            (Kind::Scope, [560.0, 140.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (0, 2, 1)],
+    ));
+
+    // Proportional control of a plant with no integrator: a steady error remains.
+    out.push(table(
+        "lazo_proporcional",
+        "8",
+        "",
+        &[
+            (Kind::Step, [60.0, 140.0], &["0", "0", "1"]),
+            (Kind::Sum, [230.0, 140.0], &["+-"]),
+            (Kind::Gain, [400.0, 140.0], &["4"]),
+            (Kind::TransferFn, [590.0, 140.0], &["[1]", "[1 3 2]"]),
+            (Kind::Scope, [800.0, 120.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 1, 1), (3, 4, 0), (0, 4, 1)],
+    ));
+
+    // Following a ramp: the error of a type-1 loop settles at a constant.
+    out.push(table(
+        "seguimiento_rampa",
+        "10",
+        "",
+        &[
+            (Kind::Ramp, [60.0, 140.0], &["1", "0"]),
+            (Kind::Sum, [230.0, 140.0], &["+-"]),
+            (Kind::Gain, [400.0, 140.0], &["5"]),
+            (Kind::TransferFn, [590.0, 140.0], &["[1]", "[1 2 0]"]),
+            (Kind::Scope, [800.0, 120.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 1, 1), (3, 4, 0), (0, 4, 1)],
+    ));
+
+    // A PI loop whose actuator saturates: slower response and overshoot from wind-up.
+    out.push(table(
+        "saturacion_actuador",
+        "15",
+        "",
+        &[
+            (Kind::Step, [60.0, 140.0], &["0", "0", "2"]),
+            (Kind::Sum, [220.0, 140.0], &["+-"]),
+            (Kind::Pid, [380.0, 140.0], &["4", "2", "0", "100"]),
+            (Kind::Saturation, [550.0, 140.0], &["1.5", "-1.5"]),
+            (Kind::TransferFn, [730.0, 140.0], &["[1]", "[2 1]"]),
+            (Kind::Scope, [930.0, 120.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 4, 0), (4, 1, 1), (4, 5, 0), (3, 5, 1)],
+    ));
+
+    // A PI loop around a plant with a one-second delay.
+    out.push(table(
+        "planta_con_retardo",
+        "25",
+        "",
+        &[
+            (Kind::Step, [60.0, 140.0], &["0", "0", "1"]),
+            (Kind::Sum, [220.0, 140.0], &["+-"]),
+            (Kind::Pid, [380.0, 140.0], &["0.6", "0.3", "0", "100"]),
+            (Kind::Delay, [550.0, 140.0], &["1", "0"]),
+            (Kind::TransferFn, [730.0, 140.0], &["[1]", "[2 1]"]),
+            (Kind::Scope, [930.0, 120.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 4, 0), (4, 1, 1), (4, 5, 0), (0, 5, 1)],
+    ));
+
+    // A PID loop that rejects a disturbance entering at the plant input at t = 8 s.
+    out.push(table(
+        "rechazo_perturbacion",
+        "16",
+        "",
+        &[
+            (Kind::Step, [60.0, 140.0], &["0", "0", "1"]),
+            (Kind::Sum, [220.0, 140.0], &["+-"]),
+            (Kind::Pid, [380.0, 140.0], &["3", "2", "0.5", "100"]),
+            (Kind::Sum, [550.0, 140.0], &["++"]),
+            (Kind::TransferFn, [730.0, 140.0], &["[1]", "[1 3 2]"]),
+            (Kind::Scope, [930.0, 120.0], &["2"]),
+            (Kind::Step, [380.0, 300.0], &["8", "0", "1"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (6, 3, 1), (3, 4, 0), (4, 1, 1), (4, 5, 0), (0, 5, 1)],
+    ));
+
+    // A sine of 10 rad/s through a first-order low-pass filter: smaller and delayed.
+    out.push(table(
+        "filtro_paso_bajo",
+        "4",
+        "",
+        &[
+            (Kind::Sine, [80.0, 120.0], &["1", "10", "0", "0"]),
+            (Kind::TransferFn, [320.0, 120.0], &["[1]", "[0.5 1]"]),
+            (Kind::Scope, [560.0, 140.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (0, 2, 1)],
+    ));
+
+    // The derivative of a sine is a cosine.
+    out.push(table(
+        "derivada_de_un_seno",
+        "10",
+        "",
+        &[(Kind::Sine, [80.0, 120.0], &["1", "1", "0", "0"]), (Kind::Derivative, [320.0, 120.0], &[]), (Kind::Scope, [560.0, 140.0], &["2"])],
+        &[(0, 1, 0), (1, 2, 0), (0, 2, 1)],
+    ));
+
+    // Charge and discharge of a capacitor (RC = 0.2 s) with a square wave.
+    out.push(table(
+        "circuito_rc",
+        "4",
+        "",
+        &[
+            (Kind::Pulse, [80.0, 120.0], &["5", "2", "50"]),
+            (Kind::TransferFn, [320.0, 120.0], &["[1]", "[0.2 1]"]),
+            (Kind::Scope, [560.0, 140.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (0, 2, 1)],
+    ));
+
+    // Series RLC circuit: voltage of the capacitor for a step (L = 0.1 H, R = 1 ohm, C = 0.01 F).
+    out.push(table(
+        "circuito_rlc",
+        "1.5",
+        "0.001",
+        &[
+            (Kind::Step, [80.0, 120.0], &["0.1", "0", "1"]),
+            (Kind::TransferFn, [320.0, 120.0], &["[1]", "[0.001 0.01 1]"]),
+            (Kind::Scope, [560.0, 140.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (0, 2, 1)],
+    ));
+
+    // DC motor: armature, torque constant, rotor and back-EMF; speed and current.
+    out.push(table(
+        "motor_cc",
+        "3",
+        "0.002",
+        &[
+            (Kind::Step, [60.0, 140.0], &["0.2", "0", "12"]),
+            (Kind::Sum, [220.0, 140.0], &["+-"]),
+            (Kind::TransferFn, [390.0, 140.0], &["[1]", "[0.01 1]"]),
+            (Kind::Gain, [560.0, 140.0], &["0.05"]),
+            (Kind::TransferFn, [730.0, 140.0], &["[1]", "[0.001 0.0005]"]),
+            (Kind::Scope, [940.0, 120.0], &["2"]),
+            (Kind::Gain, [560.0, 300.0], &["0.05"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 4, 0), (4, 6, 0), (6, 1, 1), (4, 5, 0), (2, 5, 1)],
+    ));
+
+    // Pendulum with friction, not linearised: theta'' = -(g/l) sin(theta) - b theta', released at 2 rad.
+    out.push(table(
+        "pendulo",
+        "15",
+        "",
+        &[
+            (Kind::Sum, [200.0, 140.0], &["--"]),
+            (Kind::Integrator, [380.0, 140.0], &["0"]),
+            (Kind::Integrator, [560.0, 140.0], &["2"]),
+            (Kind::Function, [560.0, 300.0], &["9.81*sin(u)"]),
+            (Kind::Gain, [380.0, 400.0], &["0.4"]),
+            (Kind::Scope, [760.0, 140.0], &["1"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 0, 0), (1, 4, 0), (4, 0, 1), (2, 5, 0)],
+    ));
+
+    // Van der Pol oscillator: x'' = mu (1 - x^2) x' - x, with mu = 1.5. It ends in a limit cycle.
+    out.push(table(
+        "van_der_pol",
+        "30",
+        "",
+        &[
+            (Kind::Sum, [200.0, 140.0], &["+-"]),
+            (Kind::Integrator, [380.0, 140.0], &["0"]),
+            (Kind::Integrator, [560.0, 140.0], &["0.5"]),
+            (Kind::Function, [560.0, 300.0], &["1 - u^2"]),
+            (Kind::Product, [380.0, 300.0], &["2"]),
+            (Kind::Gain, [200.0, 300.0], &["1.5"]),
+            (Kind::Scope, [760.0, 140.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 4, 0), (1, 4, 1), (4, 5, 0), (5, 0, 0), (2, 0, 1), (2, 6, 0), (1, 6, 1)],
+    ));
+
+    // A sine sampled and held every 0.4 s, next to the original.
+    out.push(table(
+        "muestreo",
+        "8",
+        "0.005",
+        &[(Kind::Sine, [80.0, 120.0], &["1", "2", "0", "0"]), (Kind::ZeroOrderHold, [320.0, 120.0], &["0.4"]), (Kind::Scope, [560.0, 140.0], &["2"])],
+        &[(0, 1, 0), (1, 2, 0), (0, 2, 1)],
+    ));
+
+    // A discrete first-order filter, y[k] = 0.8 y[k-1] + 0.2 u[k], smoothing a square wave.
+    out.push(table(
+        "filtro_digital",
+        "8",
+        "0.005",
+        &[
+            (Kind::Pulse, [80.0, 120.0], &["1", "4", "50"]),
+            (Kind::DiscreteTf, [320.0, 120.0], &["[0.2 0]", "[1 -0.8]", "0.1"]),
+            (Kind::Scope, [560.0, 140.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (0, 2, 1)],
+    ));
+
+    // An integrator in discrete time made of a sum and a unit delay: it counts the samples of a constant.
+    out.push(table(
+        "retardo_unitario",
+        "3",
+        "0.005",
+        &[
+            (Kind::Constant, [80.0, 120.0], &["1"]),
+            (Kind::Sum, [260.0, 120.0], &["++"]),
+            (Kind::UnitDelay, [450.0, 120.0], &["0.25", "0"]),
+            (Kind::Scope, [650.0, 120.0], &["1"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 1, 1), (2, 3, 0)],
+    ));
+
+    // A block that takes its system from an expression of the command window: tf, zpk or ss.
+    out.push(table(
+        "sistema_de_una_variable",
+        "8",
+        "",
+        &[
+            (Kind::Step, [80.0, 120.0], &["0", "0", "1"]),
+            (Kind::LtiSystem, [320.0, 120.0], &["zpk([], [-1 -2], 4)"]),
+            (Kind::Scope, [560.0, 140.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (0, 2, 1)],
+    ));
+
+    // Cascade control: a fast inner speed loop (PI) inside a position loop (P).
+    out.push(table(
+        "control_en_cascada",
+        "6",
+        "0.002",
+        &[
+            (Kind::Step, [40.0, 140.0], &["0", "0", "1"]),
+            (Kind::Sum, [170.0, 140.0], &["+-"]),
+            (Kind::Gain, [300.0, 140.0], &["6"]),
+            (Kind::Sum, [430.0, 140.0], &["+-"]),
+            (Kind::Pid, [570.0, 140.0], &["8", "40", "0", "100"]),
+            (Kind::TransferFn, [730.0, 140.0], &["[1]", "[0.2 1]"]),
+            (Kind::Integrator, [890.0, 140.0], &["0"]),
+            (Kind::Scope, [1040.0, 120.0], &["2"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 4, 0), (4, 5, 0), (5, 3, 1), (5, 6, 0), (6, 1, 1), (6, 7, 0), (0, 7, 1)],
+    ));
+
     out
 }

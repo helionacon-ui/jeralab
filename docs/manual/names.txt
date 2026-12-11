@@ -9,6 +9,7 @@ SerialLink
 abs
 acker
 acos
+acosd
 adelanto
 adelanto_ldr
 all
@@ -21,10 +22,14 @@ area
 arg
 arrayfun
 asin
+asind
 atan
 atan2
+atan2d
+atand
 atraso
 atraso_ldr
+axes
 axis
 bandwidth
 bar
@@ -53,6 +58,7 @@ chi2gof
 chi2inv
 chi2pdf
 chol
+cla
 class
 clc
 clear
@@ -75,6 +81,7 @@ controlSystemDesigner
 conv
 corrcoef
 cos
+cosd
 cosh
 cov
 cputime
@@ -119,10 +126,12 @@ e
 edit
 eig
 ejemplos
+endsWith
 eps
 erf
 erfc
 error
+errordlg
 estim
 eul2r
 eul2rotm
@@ -170,7 +179,9 @@ func2str
 fzero
 gamma
 gammaln
+gca
 gcd
+gcf
 gensig
 get
 get_param
@@ -198,6 +209,7 @@ impz
 inf
 initial
 input
+inputdlg
 int
 int2str
 int32
@@ -294,6 +306,7 @@ minreal
 mldivide
 mod
 mode
+msgbox
 mstraj
 nan
 nargin
@@ -330,6 +343,7 @@ orth
 pade
 parallel
 partfrac
+patch
 pause
 pi
 pid
@@ -364,6 +378,7 @@ qr
 quad
 quadl
 quantile
+quiver
 r2t
 rad2deg
 rand
@@ -374,6 +389,7 @@ rank
 readmatrix
 real
 reg
+regexp
 regexprep
 regress
 rem
@@ -419,12 +435,14 @@ simple
 simplify
 simulink
 sin
+sind
 sinh
 sisotool
 size
 skewness
 solve
 sort
+split
 sprintf
 sqrt
 sqrtm
@@ -433,6 +451,7 @@ ss2ss
 ss2tf
 ssdata
 stairs
+startsWith
 std
 stem
 step
@@ -442,9 +461,13 @@ stepplot
 str2double
 str2func
 str2num
+str2sym
 strcat
 strcmp
+strcmpi
 strjoin
+strncmp
+strncmpi
 strrep
 strsplit
 strtrim
@@ -464,6 +487,7 @@ syms
 symvar
 t2r
 tan
+tand
 tanh
 taylor
 tcdf
@@ -500,6 +524,7 @@ trvec2tform
 ttest
 ttest2
 type
+uicontrol
 uint8
 unifcdf
 unifpdf
@@ -512,6 +537,7 @@ ver
 version
 vertcat
 vpa
+warndlg
 warning
 waterfall
 which

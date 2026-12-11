@@ -218,11 +218,22 @@ impl Interp {
     pub fn run(&mut self, src: &str) -> R<()> {
         let toks = lex(src)?;
         let prog = Parser::new(toks).program()?;
+        let first = prog.functions.first().map(|f| f.name.clone());
         for f in prog.functions {
             self.functions.insert(f.name.clone(), Rc::new(f));
         }
         self.steps = 0;
         self.depth = 0;
+        // A file of functions and nothing else runs its first one, as running the file does.
+        if prog.body.is_empty()
+            && let Some(first) = first
+        {
+            let f = self.functions.get(&first).cloned().ok_or("the function was not kept")?;
+            if f.params.is_empty() {
+                self.call_user(&f, Vec::new(), 0)?;
+            }
+            return Ok(());
+        }
         match self.block(&prog.body)? {
             Flow::Next | Flow::Return => Ok(()),
             _ => Err("'break' or 'continue' outside a loop".into()),
@@ -410,7 +421,10 @@ impl Interp {
                 let mut outs = self.call_function(name, vals, 0)?;
                 Ok(if outs.is_empty() { None } else { Some(outs.remove(0)) })
             }
-            Expr::Ident(name) if !self.vars.contains_key(name) && (self.functions.contains_key(name) || builtins::exists(name)) => {
+            Expr::Ident(name)
+                if !self.vars.contains_key(name)
+                    && (self.functions.contains_key(name) || builtins::exists(name) || self.file_source(name).is_some()) =>
+            {
                 let mut outs = self.call_function(name, Vec::new(), 0)?;
                 Ok(if outs.is_empty() { None } else { Some(outs.remove(0)) })
             }
@@ -560,11 +574,44 @@ impl Interp {
                         cell_set(&mut cl, k, rhs);
                         Ok(Value::Cell(Box::new(cl)))
                     }
+                    // C(end+1, :) = {a, b}: a whole row or column of a cell array.
+                    (base @ (None | Some(Value::Cell(_) | Value::Num(_))), Value::Cell(r))
+                        if idx.len() == 2 && !matches!(&base, Some(Value::Num(m)) if !m.is_empty()) && r.items.len() != 1 =>
+                    {
+                        let mut cl = match base {
+                            Some(Value::Cell(cl)) => *cl,
+                            _ => Cell { rows: 0, cols: 0, items: Vec::new() },
+                        };
+                        let vals = self.eval_index(idx, [cl.rows, cl.cols, cl.items.len()])?;
+                        let n = r.items.len();
+                        let places: Vec<(usize, usize)> = match (&vals[0], &vals[1]) {
+                            (Index::List(i, _), Index::All) if i.len() == 1 => (0..n).map(|j| (i[0], j)).collect(),
+                            (Index::All, Index::List(j, _)) if j.len() == 1 => (0..n).map(|i| (i, j[0])).collect(),
+                            (Index::List(i, _), Index::List(j, _)) if i.len() * j.len() == n => {
+                                j.iter().flat_map(|c| i.iter().map(move |r| (*r, *c))).collect()
+                            }
+                            _ => return Err("C(i, :) = {…}: give one row or one column, with as many items as it has places".into()),
+                        };
+                        for (k, v) in places.into_iter().zip(r.items) {
+                            cell_set(&mut cl, k, v);
+                        }
+                        Ok(Value::Cell(Box::new(cl)))
+                    }
                     (Some(Value::Cell(cl)), Value::Cell(r)) => {
                         let mut cl = *cl;
                         let k = self.cell_position(&cl, idx)?;
                         cell_set(&mut cl, k, r.items.into_iter().next().unwrap_or(Value::Num(Matrix::empty())));
                         Ok(Value::Cell(Box::new(cl)))
+                    }
+                    (base, rhs) if matches!(base, Some(Value::Sym(_))) || matches!(rhs, Value::Sym(_)) => {
+                        // An element of a symbolic matrix.
+                        let (rows, cols) = match &base {
+                            Some(v) => v.dims(),
+                            None => (0, 0),
+                        };
+                        let shape = Cell { rows, cols, items: vec![Value::Num(Matrix::empty()); rows * cols] };
+                        let k = self.cell_position(&shape, idx)?;
+                        crate::sym::assign_element(base.as_ref(), k, &rhs)
                     }
                     (base, rhs) => {
                         let is_str = matches!(base, Some(Value::Str(_))) && matches!(rhs, Value::Str(_));
@@ -689,7 +736,46 @@ impl Interp {
         if let Some(f) = self.functions.get(name).cloned() {
             return self.call_user(&f, args, nout);
         }
+        if !builtins::exists(name)
+            && let Some(src) = self.file_source(name)
+        {
+            // A file of the folder with that name: its function, or the script it holds.
+            let prog = Parser::new(lex(&src)?).program().map_err(|e| format!("{name}.m: {e}"))?;
+            let main = prog.functions.iter().find(|f| f.name == name).or(prog.functions.first()).map(|f| f.name.clone());
+            let script = !prog.body.is_empty();
+            for f in prog.functions {
+                // The file's own name calls its first function.
+                let key = if Some(&f.name) == main.as_ref() && !script { name.to_string() } else { f.name.clone() };
+                self.functions.insert(key, Rc::new(f));
+            }
+            if script {
+                if !args.is_empty() || nout > 0 {
+                    return Err(format!("{name}.m is a script: it takes no arguments and gives no value"));
+                }
+                self.depth += 1;
+                if self.depth > 64 {
+                    self.depth -= 1;
+                    return Err(format!("{name}.m calls itself without end"));
+                }
+                let flow = self.block(&prog.body);
+                self.depth -= 1;
+                flow?;
+                return Ok(Vec::new());
+            }
+            if let Some(f) = self.functions.get(name).cloned() {
+                return self.call_user(&f, args, nout);
+            }
+        }
         builtins::call(self, name, &args, nout)
+    }
+
+    /// The text of `name.m` in the folder of the user's files, if there is one.
+    fn file_source(&self, name: &str) -> Option<String> {
+        if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        let dir = self.data_dir.as_ref()?;
+        [dir.join("scripts"), dir.clone()].iter().find_map(|d| std::fs::read(d.join(format!("{name}.m"))).ok()).map(|b| decode_text(&b))
     }
 
     /// Calls a function value (a handle) or, for a name given as text, that function.
@@ -777,7 +863,7 @@ impl Interp {
             Expr::All => return Err("':' outside an index".into()),
             Expr::Ident(name) => match self.vars.get(name) {
                 Some(v) => v.clone(),
-                None if self.functions.contains_key(name) || builtins::exists(name) => {
+                None if self.functions.contains_key(name) || builtins::exists(name) || self.file_source(name).is_some() => {
                     let mut outs = self.call_function(name, Vec::new(), 1)?;
                     if outs.is_empty() {
                         return Err(format!("{name} gives no value"));
@@ -976,7 +1062,13 @@ impl Interp {
                 let picks = cell_picks(cl, &idx)?;
                 let n = picks.len();
                 let items = picks.into_iter().map(|k| cl.items[k].clone()).collect();
-                Ok(Value::Cell(Box::new(Cell { rows: if cl.rows == 1 { 1 } else { n }, cols: if cl.rows == 1 { n } else { 1 }, items })))
+                // C(rows, cols) keeps its shape; C(list) is a row or a column like C.
+                let (r, c) = match idx.as_slice() {
+                    [i, j] => (i.resolve(cl.rows).len(), j.resolve(cl.cols).len()),
+                    _ if cl.rows == 1 => (1, n),
+                    _ => (n, 1),
+                };
+                Ok(Value::Cell(Box::new(Cell { rows: r, cols: c, items })))
             }
             Value::Sys(s) => {
                 let idx = self.eval_index(args, [rows, cols, rows * cols])?;
@@ -1638,4 +1730,27 @@ fn delete(m: &mut Matrix, idx: &[Index]) -> R<()> {
         }
         _ => Err("only one or two indices are supported".into()),
     }
+}
+
+/// The text of a file as scripts are saved by different programs: UTF-8, with or without its
+/// mark at the start, or the one-byte Western European encoding older Windows programs use;
+/// line ends become plain new lines.
+pub fn decode_text(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let text = match std::str::from_utf8(bytes) {
+        Ok(t) => t.to_string(),
+        Err(_) => bytes
+            .iter()
+            .map(|&b| match b {
+                // The part of Windows-1252 that differs from Latin-1 and turns up in text.
+                0x80 => '€',
+                0x85 => '…',
+                0x91 | 0x92 => '\'',
+                0x93 | 0x94 => '"',
+                0x96 | 0x97 => '-',
+                other => other as char,
+            })
+            .collect(),
+    };
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }

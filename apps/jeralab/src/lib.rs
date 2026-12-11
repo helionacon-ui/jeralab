@@ -692,7 +692,21 @@ impl App {
             }
             return;
         }
-        if let Some((sj, ex, run)) = example_action {
+        if let Some((sj, ex, run)) = example_action
+            && let Some(p) = examples::SUBJECTS.get(sj).and_then(|s| ex.checked_sub(s.examples.len()).and_then(|k| examples::programs_of(s).get(k)))
+        {
+            // A whole program: into the editor, and run from there if asked.
+            self.script = p.source.to_string();
+            self.script_name = files::clean_name(p.name);
+            if run {
+                self.page = Page::Commands;
+                self.run_editor();
+                self.focus_prompt = true;
+            } else {
+                self.page = Page::Editor;
+                self.top_tab = TopTab::Editor;
+            }
+        } else if let Some((sj, ex, run)) = example_action {
             if run {
                 self.run_example(sj, ex);
             } else if let Some(e) = examples::SUBJECTS.get(sj).and_then(|s| s.examples.get(ex)) {

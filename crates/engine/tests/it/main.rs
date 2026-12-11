@@ -562,3 +562,87 @@ fn systems_join_by_the_names_of_their_signals() {
     );
     assert!(it.run("K = tf(1, 1); K.u = 'e'; K.y = 'y'; S3 = sumblk('e = r + y'); connect(K, S3, 'r', 'y')").unwrap_err().contains("algebraic loop"));
 }
+
+#[test]
+fn every_example_model_simulates_and_behaves() {
+    let mut last = std::collections::HashMap::new();
+    for d in diagram::examples() {
+        let mut it = Interp::new();
+        let res = sim::simulate(&d, &mut it).unwrap_or_else(|e| panic!("{}: {e}", d.name));
+        assert!(!res.scopes.is_empty(), "{}: nothing to see", d.name);
+        for sc in &res.scopes {
+            for sig in &sc.signals {
+                assert!(sig.iter().all(|v| v.is_finite()), "{}: a signal is not finite", d.name);
+                assert!(sig.iter().any(|v| *v != 0.0), "{}: a signal stays at zero", d.name);
+            }
+        }
+        let first = &res.scopes[0].signals;
+        last.insert(d.name.clone(), (first[0][first[0].len() - 1], first[0].iter().cloned().fold(f64::MIN, f64::max)));
+    }
+    let end = |n: &str| last[n].0;
+    let peak = |n: &str| last[n].1;
+    // What each one is there to show.
+    assert!((end("segundo_orden") - 1.0).abs() < 0.05 && peak("segundo_orden") > 1.2);
+    assert!((end("lazo_proporcional") - 4.0 / 6.0).abs() < 0.02, "{}", end("lazo_proporcional"));
+    assert!((end("rechazo_perturbacion") - 1.0).abs() < 0.05, "{}", end("rechazo_perturbacion"));
+    assert!((end("saturacion_actuador") - 1.5).abs() < 0.2, "{}", end("saturacion_actuador"));
+    assert!((end("planta_con_retardo") - 1.0).abs() < 0.1, "{}", end("planta_con_retardo"));
+    assert!((end("circuito_rlc") - 1.0).abs() < 0.05 && peak("circuito_rlc") > 1.3);
+    // 12 V on a motor with R = 1, K = 0.05, b = 0.0005: w = K·V/(R·b + K²) = 200 rad/s.
+    assert!((end("motor_cc") - 200.0).abs() < 4.0, "{}", end("motor_cc"));
+    assert!(end("pendulo").abs() < 0.2 && peak("pendulo") <= 2.0 + 1e-9);
+    assert!(peak("van_der_pol") > 1.8 && peak("van_der_pol") < 2.3, "{}", peak("van_der_pol"));
+    assert!((end("retardo_unitario") - 11.0).abs() < 1.01, "{}", end("retardo_unitario"));
+    assert!((end("control_en_cascada") - 1.0).abs() < 0.05, "{}", end("control_en_cascada"));
+    assert!((end("sistema_de_una_variable") - 2.0).abs() < 0.05);
+}
+
+#[test]
+fn files_of_the_folder_are_functions_and_scripts() {
+    let dir = std::env::temp_dir().join(format!("jeralab-engine-files-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("scripts")).unwrap();
+    std::fs::write(
+        dir.join("scripts/doble.m"),
+        "function y = doble(x)\r\n  y = auxiliar(x) * 2;\r\nend\r\nfunction y = auxiliar(x)\r\n  y = x;\r\nend\r\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("datos.m"), "a = 5;\nb = doble(a);\n").unwrap();
+    let mut it = Interp::new();
+    it.data_dir = Some(dir.clone());
+    // A script by its name, which calls a function kept in another file.
+    it.run("datos; c = doble(b) + 1;").unwrap();
+    assert!(close(num(&it, "c")[0], 21.0));
+    assert!(it.run("datos(1)").unwrap_err().contains("script"));
+    assert!(it.run("no_such_file_or_function(1)").is_err());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn text_saved_by_other_programs_reads_the_same() {
+    use jeralab_engine::mlang::interp::decode_text;
+    assert_eq!(decode_text(b"\xEF\xBB\xBFx = 1;\r\ny = 2;"), "x = 1;\ny = 2;");
+    assert_eq!(decode_text(b"% \xE1ngulo en \xBA"), "% ángulo en º");
+    assert_eq!(decode_text("% θ1 ya en UTF-8".as_bytes()), "% θ1 ya en UTF-8");
+}
+
+#[test]
+fn what_course_scripts_lean_on() {
+    let mut it = run(
+        "a = acosd(0.5); b = atan2d(1, 1); c = sind(180); d = cosd(90); e1 = strcmpi('FIN', 'fin'); p = split('R(z,t1)*T(x,l1)', '*'); n = numel(p); tk = regexp(p{1}, 'R\\((\\w),([^)]+)\\)', 'tokens'); eje = tk{1}{1}; ang = str2sym(tk{1}{2}); x = 7; s = str2sym('x^2 + l1'); v = double(subs(subs(s, 'x', 2), 'l1', 1)); C = {}; C(end+1, :) = {'s1', 'sin(t1)'}; C(end+1, :) = {'c12', 'cos(t1+t2)'}; [~, o] = sort(cellfun(@length, C(:, 2)), 'descend'); C = C(o, :); first = C{1, 1}; sz = size(C); K = nchoosek(1:4, 2); nk = size(K, 1); syms t1 t2 l1 l2; M = simplify([cos(t1) -sin(t1); sin(t1) cos(t1)] * [cos(t2) -sin(t2); sin(t2) cos(t2)]); A = subs(M, {cos(t1 + t2), sin(t1 + t2)}, {sym('c12'), sym('s12')}); F = sym([]); F(1, 1) = l1*cos(t1); F(2, 1) = l1*sin(t1); J = jacobian(F, [t1]); Jv = double(subs(J, {t1, l1}, {0, 2}));",
+    );
+    let v = |n: &str| num(&it, n)[0];
+    assert!(close(v("a"), 60.0) && close(v("b"), 45.0) && v("c") == 0.0 && v("d") == 0.0 && v("e1") == 1.0);
+    assert!(v("n") == 2.0 && shown(&it, "eje") == "z" && shown(&it, "ang") == "t1");
+    // str2sym takes x as a symbol although the workspace has a number called x.
+    assert!(close(v("v"), 5.0) && close(v("x"), 7.0));
+    assert_eq!(shown(&it, "first"), "c12");
+    assert_eq!(num(&it, "sz"), vec![2.0, 2.0]);
+    assert!(v("nk") == 6.0 && num(&it, "K")[..6] == [1.0, 1.0, 1.0, 2.0, 2.0, 3.0]);
+    // The product of two rotations comes out as the rotation of the sum, and takes short names.
+    assert_eq!(shown(&it, "A").split_whitespace().collect::<Vec<_>>().join(" "), "[c12, -s12] [s12, c12]");
+    assert_eq!(num(&it, "Jv"), vec![0.0, 2.0]);
+    // A file of functions alone runs its first one; handles of figures and axes are accepted.
+    it.run("function principal()\n  fig = figure('Name', 'x'); ax = axes('Parent', fig); plot(ax, [0 1], [0 1]); hold(ax, 'on'); cla(ax); plot(ax, [0 1], [1 0], 'r--'); grid(ax, 'on');\n  disp(ayuda(2));\nend\nfunction y = ayuda(x)\n  y = 3*x;\nend").unwrap();
+    assert!(it.take_output().contains('6'));
+    assert_eq!(it.figures.last().map(|f| f.axes[0].1.series.len()), Some(1));
+}

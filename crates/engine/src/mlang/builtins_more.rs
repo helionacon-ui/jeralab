@@ -184,7 +184,7 @@ pub const NAMES: &[&str] = &[
     "fix",
 ];
 
-fn cell_of(items: Vec<Value>, column: bool) -> Value {
+pub(crate) fn cell_of(items: Vec<Value>, column: bool) -> Value {
     let n = items.len();
     Value::Cell(Box::new(Cell { rows: if column { n } else { 1 }, cols: if column { 1 } else { n }, items }))
 }
@@ -231,7 +231,7 @@ fn current_figure(it: &mut Interp) -> &mut Figure {
 }
 
 /// The axes plotting goes to; without `hold on` they are cleared first.
-fn plot_axes(it: &mut Interp) -> &mut Axes {
+pub(crate) fn plot_axes(it: &mut Interp) -> &mut Axes {
     let hold = it.hold;
     let ax = current_figure(it).axes_mut();
     if !hold {

@@ -21,6 +21,43 @@ pub(crate) struct Subject {
     pub examples: &'static [Example],
 }
 
+/// A whole program kept as its file: its name, what it does, what to answer when it asks, and
+/// its text.
+pub(crate) struct Program {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub source: &'static str,
+}
+
+macro_rules! program {
+    ($name:literal, $about:literal) => {
+        Program { name: $name, about: $about, source: include_str!(concat!("../assets/robotizados/", $name, ".m")) }
+    };
+}
+
+/// The user's own programs of the robotics course. They ask for their data as they run.
+pub(crate) const ROBOT_PROGRAMS: &[Program] = &[
+    program!("tcts", "Teoremas del seno y del coseno: calcula un lado o un ángulo de un triángulo."),
+    program!("Calculo_angulos_eslabones", "Cinemática inversa de un brazo de 2 eslabones: las dos soluciones (codo abajo y codo arriba)."),
+    program!("calc_jaco", "Jacobiana simbólica a partir de funciones escritas con s1, c12…; opcionalmente la evalúa."),
+    program!("R_T_V3", "Matriz homogénea de una cadena como R(z,t1)*T(x,l1)*R(z,t2)*T(x,l2), paso a paso y abreviada (c12, s12)."),
+    program!("EvalAngle_R_T_V3", "La misma cadena de transformaciones, y además su valor con números."),
+    program!("Interpolador_cubico_o_lineal", "Interpolador lineal o cúbico de una articulación: posición, velocidad y aceleración."),
+    program!(
+        "Interpolador_cubico_o_lineal_comprobador",
+        "El interpolador, con consulta de q, dq y ddq en el instante que escribas («fin» para salir)."
+    ),
+    program!("interpolador_graficado", "Trayectoria de un brazo de 2 eslabones entre puntos o ángulos, con el brazo dibujado."),
+    program!("interpolador_graficado_no_confirm", "Trayectoria de 2 eslabones con consulta de posición, velocidad y aceleración."),
+    program!("interpolador_graficado_2_3eslab", "Trayectoria de un brazo de 2 o 3 eslabones, con consulta de ángulos."),
+    program!("calculateForwardKinematics", "Cinemática directa e inversa de 2 o 3 eslabones a lo largo de una trayectoria."),
+];
+
+/// The programs shown after the examples of a subject.
+pub(crate) fn programs_of(subject: &Subject) -> &'static [Program] {
+    if subject.name == "Sistemas robotizados" { ROBOT_PROGRAMS } else { &[] }
+}
+
 pub(crate) enum Action {
     Run,
     Edit,
@@ -705,6 +742,47 @@ pub(crate) fn ui(ui: &mut egui::Ui, subject: &mut usize, example: &mut usize) ->
             }
         }
     });
+    let programs = programs_of(s);
+    if !programs.is_empty() {
+        ui.label(RichText::new("Programas completos (piden los datos al ejecutarse):").small().color(pal.text_dim));
+        ui.horizontal_wrapped(|ui| {
+            for (k, p) in programs.iter().enumerate() {
+                if ui.selectable_label(*example == s.examples.len() + k, format!("{}.m", p.name)).clicked() {
+                    *example = s.examples.len() + k;
+                }
+            }
+        });
+    }
+    if let Some(p) = example.checked_sub(s.examples.len()).and_then(|k| programs.get(k)) {
+        ui.add_space(4.0);
+        ui.label(RichText::new(p.about).color(pal.text));
+        egui::Frame::new()
+            .fill(Color32::WHITE)
+            .stroke(egui::Stroke::new(1.0, pal.header))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                egui::ScrollArea::both()
+                    .id_salt("program")
+                    .max_height((ui.ctx().content_rect().height() * 0.36).max(120.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        let font = egui::TextStyle::Monospace.resolve(ui.style());
+                        ui.add(egui::Label::new(crate::editor::job(p.source, &font)).wrap_mode(egui::TextWrapMode::Extend).selectable(true));
+                    });
+            });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            if icons::wide(ui, Icon::Run, "Ejecutar", false).clicked() {
+                action = Some(Action::Run);
+            }
+            if icons::wide(ui, Icon::Editor, "Abrir en el editor", false).clicked() {
+                action = Some(Action::Edit);
+            }
+        });
+        return action;
+    }
     let e = &s.examples[(*example).min(s.examples.len() - 1)];
     ui.add_space(4.0);
     egui::Frame::new().fill(Color32::WHITE).stroke(egui::Stroke::new(1.0, pal.header)).corner_radius(4.0).inner_margin(egui::Margin::same(8)).show(
@@ -767,6 +845,45 @@ mod tests {
                     it.take_output();
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_robot_programs_run_with_answers() {
+        let answers: &[(&str, &[&str])] = &[
+            ("tcts", &["2", "2", "3", "4", "60"]),
+            ("Calculo_angulos_eslabones", &["1", "1", "1", "1"]),
+            ("calc_jaco", &["2", "2", "2*c1+c12", "2*s1+s12", "s", "g", "30", "45"]),
+            ("R_T_V3", &["R(z,t1)*T(x,l1)*R(z,t2)*T(x,l2)"]),
+            ("EvalAngle_R_T_V3", &["R(z,t1)*T(x,l1)*R(z,t2)*T(x,l2)", "s", "1", "1", "1", "30", "45"]),
+            ("Interpolador_cubico_o_lineal", &["2", "1", "0", "0", "0", "10", "2", "0"]),
+            ("Interpolador_cubico_o_lineal_comprobador", &["2", "1", "0", "0", "0", "10", "2", "0", "1", "fin"]),
+            ("interpolador_graficado", &["1", "1", "2", "1", "0", "0", "90", "0", "2"]),
+            ("interpolador_graficado_no_confirm", &["1", "1", "2", "2", "0", "0", "90", "0", "2", "1", "fin"]),
+            ("interpolador_graficado_2_3eslab", &["2", "1", "1", "2", "1", "0", "0", "90", "0", "2", "1", "fin"]),
+            ("calculateForwardKinematics", &["2", "1", "1", "2", "1", "0", "0", "90", "0", "2", "1", "fin"]),
+        ];
+        assert_eq!(answers.len(), ROBOT_PROGRAMS.len());
+        let mut out = std::collections::HashMap::new();
+        for p in ROBOT_PROGRAMS {
+            let given = answers.iter().find(|(n, _)| *n == p.name).unwrap_or_else(|| panic!("no answers for {}", p.name)).1;
+            let mut it = Interp::new();
+            it.input_answers = given.iter().map(ToString::to_string).collect();
+            if let Err(e) = it.run(p.source) {
+                panic!("{}: {e}", p.name);
+            }
+            assert!(it.input_answers.is_empty(), "{}: it asked for less than expected", p.name);
+            out.insert(p.name, (it.take_output(), it.figures.len()));
+        }
+        // What they work out, against the same by hand.
+        assert!(out["tcts"].0.contains("3.6056"));
+        assert!(out["Calculo_angulos_eslabones"].0.contains("Tita2 = 90.00"));
+        assert!(out["calc_jaco"].0.contains("-2*s1 - s12") && out["calc_jaco"].0.contains("-1.9659"));
+        assert!(out["R_T_V3"].0.contains("c12*l2 + c1*l1") && out["R_T_V3"].0.contains("-s12"));
+        assert!(out["EvalAngle_R_T_V3"].0.contains("0.258819") && out["EvalAngle_R_T_V3"].0.contains("1.465926"));
+        assert!(out["Interpolador_cubico_o_lineal_comprobador"].0.contains("dq(t)  = 7.5000"));
+        for name in ["interpolador_graficado", "interpolador_graficado_no_confirm", "interpolador_graficado_2_3eslab", "calculateForwardKinematics"] {
+            assert_eq!(out[name].1, 2, "{name}: the arm and the three curves");
         }
     }
 

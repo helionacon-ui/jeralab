@@ -185,7 +185,8 @@ impl Value {
             Value::Str(s) => (if s.is_empty() { 0 } else { 1 }, s.chars().count()),
             Value::Cell(c) => (c.rows, c.cols),
             Value::Sys(s) => s.io_size(),
-            Value::Struct(_) | Value::Func(_) | Value::Sym(_) => (1, 1),
+            Value::Sym(s) => crate::sym::shape(s),
+            Value::Struct(_) | Value::Func(_) => (1, 1),
         }
     }
     pub fn str_from_chars(m: &Matrix) -> Value {

@@ -3,6 +3,7 @@
 //! language's public documentation; no other implementation's source was used.
 
 pub mod builtins;
+pub mod builtins_compat;
 pub mod builtins_ctrl;
 pub mod builtins_design;
 pub mod builtins_more;

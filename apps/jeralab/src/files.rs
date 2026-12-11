@@ -87,26 +87,50 @@ impl Store {
         self.folder(f).join(format!("{}.{}", clean_name(name), f.extension()))
     }
 
-    /// Names (without the extension), newest first.
+    /// Names (without the extension), newest first. Scripts copied straight into the main
+    /// folder (from a computer, by cable) count as well as those in `scripts`.
     pub fn list(&self, f: Folder) -> Vec<String> {
         let ext = format!(".{}", f.extension());
-        let Ok(rd) = std::fs::read_dir(self.folder(f)) else { return Vec::new() };
-        let mut items: Vec<(std::time::SystemTime, String)> = rd
-            .filter_map(Result::ok)
-            .filter_map(|e| {
+        let mut dirs = vec![self.folder(f)];
+        if f == Folder::Scripts {
+            dirs.push(self.root.clone());
+        }
+        let mut items: Vec<(std::time::SystemTime, String)> = Vec::new();
+        for dir in dirs {
+            let Ok(rd) = std::fs::read_dir(dir) else { continue };
+            for e in rd.filter_map(Result::ok) {
                 let name = e.file_name().to_string_lossy().to_string();
-                let stem = name.strip_suffix(&ext)?.to_string();
-                let time = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-                Some((time, stem))
-            })
-            .collect();
+                let Some(stem) = name.strip_suffix(&ext) else { continue };
+                if e.path().is_file() && !items.iter().any(|(_, n)| n == stem) {
+                    let time = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                    items.push((time, stem.to_string()));
+                }
+            }
+        }
         items.sort_by_key(|item| std::cmp::Reverse(item.0));
         items.into_iter().map(|(_, n)| n).collect()
     }
 
+    /// The file as it is named on disk (a name from a computer may have spaces or accents),
+    /// in its folder or, for a script, in the main one.
+    fn existing(&self, f: Folder, name: &str) -> PathBuf {
+        let mut tries = vec![self.path(f, name)];
+        // Only a plain file name is looked up as written: nothing that could leave the folder.
+        if !name.contains(['/', '\\']) && !name.contains("..") {
+            let exact = format!("{}.{}", name.trim(), f.extension());
+            tries.insert(0, self.folder(f).join(&exact));
+            if f == Folder::Scripts {
+                tries.push(self.root.join(&exact));
+                tries.push(self.root.join(format!("{}.{}", clean_name(name), f.extension())));
+            }
+        }
+        tries.iter().find(|p| p.is_file()).cloned().unwrap_or_else(|| self.path(f, name))
+    }
+
     pub fn read(&self, f: Folder, name: &str) -> Result<String, String> {
-        let p = self.path(f, name);
-        std::fs::read_to_string(&p).map_err(|e| format!("no se pudo leer {}: {e}", p.display()))
+        let p = self.existing(f, name);
+        let bytes = std::fs::read(&p).map_err(|e| format!("no se pudo leer {}: {e}", p.display()))?;
+        Ok(jeralab_engine::mlang::interp::decode_text(&bytes))
     }
 
     pub fn write(&self, f: Folder, name: &str, text: &str) -> Result<PathBuf, String> {
@@ -119,7 +143,7 @@ impl Store {
     }
 
     pub fn delete(&self, f: Folder, name: &str) -> Result<(), String> {
-        std::fs::remove_file(self.path(f, name)).map_err(|e| e.to_string())
+        std::fs::remove_file(self.existing(f, name)).map_err(|e| e.to_string())
     }
 
     pub fn display(&self, p: &Path) -> String {
@@ -144,6 +168,23 @@ mod tests {
         fs::write(base.join("blocked"), "").unwrap();
         let store = Store::in_documents(&base.join("blocked"), old.clone());
         assert!(!store.shared && store.root == old);
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_script_copied_from_a_computer_opens_as_it_was_written() {
+        let base = std::env::temp_dir().join(format!("jeralab-usb-{}", std::process::id()));
+        let store = Store::new(base.clone());
+        fs::create_dir_all(&base).unwrap();
+        // Dropped in the main folder, with a space in its name, Windows line ends and the
+        // one-byte encoding older programs save accents in.
+        fs::write(base.join("mi práctica.m"), b"% N\xFAmero\r\nx = 2;\r\n").unwrap();
+        fs::write(base.join("secret.m"), "y = 1").unwrap();
+        assert_eq!(store.list(Folder::Scripts).len(), 2);
+        assert_eq!(store.read(Folder::Scripts, "mi práctica").unwrap(), "% Número\nx = 2;\n");
+        // A name can't reach outside the folder.
+        let inner = Store::new(base.join("inner"));
+        assert!(inner.read(Folder::Scripts, "../secret").is_err());
         fs::remove_dir_all(&base).ok();
     }
 

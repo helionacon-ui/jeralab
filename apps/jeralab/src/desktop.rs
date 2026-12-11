@@ -356,12 +356,25 @@ impl App {
             }
         });
         group(ui, "EJEMPLOS", |ui| {
-            for d in jeralab_engine::diagram::examples() {
+            // The first few as buttons; the whole list in a menu.
+            let all = jeralab_engine::diagram::examples();
+            for d in all.iter().take(4) {
                 if big(ui, Icon::Blocks, &d.name.replace('_', "\n")).clicked() {
-                    self.diagram = d;
+                    self.diagram = d.clone();
                     self.after_new_model();
                 }
             }
+            ui.menu_button(format!("Todos ({})", all.len()), |ui| {
+                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    for d in &all {
+                        if ui.button(d.name.replace('_', " ")).clicked() {
+                            self.diagram = d.clone();
+                            self.after_new_model();
+                            ui.close();
+                        }
+                    }
+                });
+            });
         });
     }
 
