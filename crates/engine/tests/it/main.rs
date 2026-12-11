@@ -739,3 +739,103 @@ fn help_text_gives_a_commands_usage_and_suggestions() {
     let miss = jeralab_engine::mlang::builtins_x::help_text(&it, "zzqqxx");
     assert!(miss.contains("zzqqxx"), "miss: {miss}");
 }
+
+/// The time vector and the first signal of the first scope of a simulated diagram.
+fn first_scope(d: &Diagram) -> (Vec<f64>, Vec<f64>) {
+    let mut it = Interp::new();
+    let res = sim::simulate(d, &mut it).unwrap_or_else(|e| panic!("{e}"));
+    let sc = res.scopes.first().unwrap_or_else(|| panic!("no scope"));
+    (res.t.clone(), sc.signals.first().cloned().unwrap_or_else(|| panic!("no signal")))
+}
+
+/// Wires `source → block → scope` and returns the recorded signal.
+fn through(kind: Kind, set: &[&str], source: Kind, source_set: &[&str]) -> (Vec<f64>, Vec<f64>) {
+    let mut d = Diagram::default();
+    let s = d.add(source, [0.0, 0.0]);
+    let blk = d.add(kind, [120.0, 0.0]);
+    let sc = d.add(Kind::Scope, [240.0, 0.0]);
+    if !source_set.is_empty()
+        && let Some(b) = d.block_mut(s)
+    {
+        b.params = source_set.iter().map(|p| (*p).into()).collect();
+    }
+    if !set.is_empty()
+        && let Some(b) = d.block_mut(blk)
+    {
+        b.params = set.iter().map(|p| (*p).into()).collect();
+    }
+    d.connect(Port { block: s, port: 0 }, Port { block: blk, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: blk, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    first_scope(&d)
+}
+
+#[test]
+fn absolute_value_rectifies_a_sine() {
+    // A sine of amplitude 2 comes out non-negative and still reaching near 2.
+    let (_t, y) = through(Kind::Abs, &[], Kind::Sine, &["2", "1", "0", "0"]);
+    assert!(y.iter().all(|v| *v >= 0.0), "|u| is never negative");
+    assert!(y.iter().cloned().fold(0.0f64, f64::max) > 1.5, "the rectified sine reaches near its amplitude");
+}
+
+#[test]
+fn sign_block_reports_only_the_signal_sign() {
+    let (_t, y) = through(Kind::Sign, &[], Kind::Sine, &[]);
+    assert!(y.iter().all(|v| *v == -1.0 || *v == 0.0 || *v == 1.0), "the sign is -1, 0 or 1");
+    assert!(y.contains(&1.0) && y.contains(&-1.0), "a full sine visits both signs");
+}
+
+#[test]
+fn dead_zone_ignores_a_central_band() {
+    // Default band [-0.5, 0.5]; a unit-slope ramp feeds input = t.
+    let (t, y) = through(Kind::DeadZone, &[], Kind::Ramp, &[]);
+    for (ti, yi) in t.iter().zip(&y) {
+        if *ti < 0.4 {
+            assert!(*yi == 0.0, "no output inside the band at t = {ti}");
+        }
+    }
+    let last_t = *t.last().unwrap_or_else(|| panic!("empty"));
+    let last_y = *y.last().unwrap_or_else(|| panic!("empty"));
+    assert!((last_y - (last_t - 0.5)).abs() < 1e-6, "above the band the output trails the input by the edge");
+}
+
+#[test]
+fn quantizer_snaps_to_multiples_of_its_step() {
+    let (t, y) = through(Kind::Quantizer, &["0.25"], Kind::Ramp, &[]);
+    for (ti, yi) in t.iter().zip(&y) {
+        let nearest = (yi / 0.25).round() * 0.25;
+        assert!((yi - nearest).abs() < 1e-9, "the output is a multiple of the step");
+        assert!((yi - ti).abs() <= 0.25 + 1e-9, "it stays within one step of the input (in = {ti}, out = {yi})");
+    }
+}
+
+#[test]
+fn bias_adds_a_constant() {
+    let (_t, y) = through(Kind::Bias, &["2"], Kind::Constant, &["5"]);
+    assert!(y.iter().all(|v| (*v - 7.0).abs() < 1e-9), "5 + 2 = 7 throughout");
+}
+
+#[test]
+fn min_max_selects_across_inputs() {
+    let build = |op: &str| -> Vec<f64> {
+        let mut d = Diagram::default();
+        let lo = d.add(Kind::Constant, [0.0, 0.0]);
+        let hi = d.add(Kind::Constant, [0.0, 100.0]);
+        let m = d.add(Kind::MinMax, [160.0, 0.0]);
+        let sc = d.add(Kind::Scope, [280.0, 0.0]);
+        if let Some(b) = d.block_mut(lo) {
+            b.params = vec!["3".into()];
+        }
+        if let Some(b) = d.block_mut(hi) {
+            b.params = vec!["7".into()];
+        }
+        if let Some(b) = d.block_mut(m) {
+            b.params = vec![op.into(), "2".into()];
+        }
+        d.connect(Port { block: lo, port: 0 }, Port { block: m, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+        d.connect(Port { block: hi, port: 0 }, Port { block: m, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+        d.connect(Port { block: m, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+        first_scope(&d).1
+    };
+    assert!(build("max").iter().all(|v| (*v - 7.0).abs() < 1e-9), "max keeps the larger input");
+    assert!(build("min").iter().all(|v| (*v - 3.0).abs() < 1e-9), "min keeps the smaller input");
+}

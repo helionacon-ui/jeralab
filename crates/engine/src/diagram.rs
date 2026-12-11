@@ -27,6 +27,12 @@ pub enum Kind {
     UnitDelay,
     DiscreteTf,
     LtiSystem,
+    Abs,
+    Sign,
+    DeadZone,
+    Quantizer,
+    Bias,
+    MinMax,
 }
 
 /// Where a block sits in the palette.
@@ -54,7 +60,7 @@ macro_rules! p {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 21] = [
+    pub const ALL: [Kind; 27] = [
         Kind::Constant,
         Kind::Step,
         Kind::Ramp,
@@ -65,6 +71,8 @@ impl Kind {
         Kind::Sum,
         Kind::Product,
         Kind::Function,
+        Kind::Bias,
+        Kind::MinMax,
         Kind::Integrator,
         Kind::Derivative,
         Kind::TransferFn,
@@ -72,6 +80,10 @@ impl Kind {
         Kind::Delay,
         Kind::LtiSystem,
         Kind::Saturation,
+        Kind::Abs,
+        Kind::Sign,
+        Kind::DeadZone,
+        Kind::Quantizer,
         Kind::ZeroOrderHold,
         Kind::UnitDelay,
         Kind::DiscreteTf,
@@ -101,6 +113,12 @@ impl Kind {
             Kind::UnitDelay => "Retardo unitario",
             Kind::DiscreteTf => "Función de transferencia discreta",
             Kind::LtiSystem => "Sistema LTI",
+            Kind::Abs => "Valor absoluto",
+            Kind::Sign => "Signo",
+            Kind::DeadZone => "Zona muerta",
+            Kind::Quantizer => "Cuantizador",
+            Kind::Bias => "Sesgo",
+            Kind::MinMax => "Mínimo/Máximo",
         }
     }
 
@@ -128,16 +146,22 @@ impl Kind {
             Kind::UnitDelay => "Z",
             Kind::DiscreteTf => "Gz",
             Kind::LtiSystem => "LTI",
+            Kind::Abs => "Abs",
+            Kind::Sign => "Signo",
+            Kind::DeadZone => "ZonaMuerta",
+            Kind::Quantizer => "Cuant",
+            Kind::Bias => "Sesgo",
+            Kind::MinMax => "MinMax",
         }
     }
 
     pub fn group(self) -> Group {
         match self {
             Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock => Group::Sources,
-            Kind::Gain | Kind::Sum | Kind::Product | Kind::Function => Group::Math,
+            Kind::Gain | Kind::Sum | Kind::Product | Kind::Function | Kind::Bias | Kind::MinMax => Group::Math,
             Kind::Integrator | Kind::Derivative | Kind::TransferFn | Kind::Pid | Kind::Delay | Kind::LtiSystem => Group::Continuous,
             Kind::ZeroOrderHold | Kind::UnitDelay | Kind::DiscreteTf => Group::Discrete,
-            Kind::Saturation => Group::Nonlinear,
+            Kind::Saturation | Kind::Abs | Kind::Sign | Kind::DeadZone | Kind::Quantizer => Group::Nonlinear,
             Kind::Scope => Group::Sinks,
         }
     }
@@ -172,6 +196,12 @@ impl Kind {
                 &[p!("num", "Numerador (en z)", "[1]"), p!("den", "Denominador (en z)", "[1 -0.5]"), p!("ts", "Periodo de muestreo (s)", "0.1")]
             }
             Kind::LtiSystem => &[p!("sys", "Sistema (variable tf, zpk o ss)", "tf(1, [1 1])")],
+            Kind::Abs => &[],
+            Kind::Sign => &[],
+            Kind::DeadZone => &[p!("upper", "Límite superior", "0.5"), p!("lower", "Límite inferior", "-0.5")],
+            Kind::Quantizer => &[p!("step", "Intervalo de cuantización", "0.1")],
+            Kind::Bias => &[p!("bias", "Desplazamiento", "0")],
+            Kind::MinMax => &[p!("op", "Función (min o max)", "max"), p!("inputs", "Entradas", "2")],
         }
     }
 
@@ -205,7 +235,7 @@ impl Block {
         match self.kind {
             Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock => 0,
             Kind::Sum => self.param("signs").chars().filter(|c| *c == '+' || *c == '-').count().clamp(1, 8),
-            Kind::Product | Kind::Scope => self.param("inputs").trim().parse::<usize>().unwrap_or(2).clamp(1, 8),
+            Kind::Product | Kind::Scope | Kind::MinMax => self.param("inputs").trim().parse::<usize>().unwrap_or(2).clamp(1, 8),
             _ => 1,
         }
     }

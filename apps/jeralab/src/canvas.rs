@@ -619,6 +619,41 @@ impl Canvas {
                 painter.text(c - vec2(0.0, 9.0 * z), Align2::CENTER_CENTER, "LTI", FontId::proportional(15.0 * z), pal.text);
                 painter.text(c + vec2(0.0, 11.0 * z), Align2::CENTER_CENTER, clip(b.param("sys"), 16), FontId::monospace(12.0 * z), pal.text_dim);
             }
+            Kind::Abs => text("|u|", &FontId::proportional(18.0 * z)),
+            Kind::Sign => {
+                // The signum staircase: low, a jump at the origin, high.
+                let w = 20.0 * z;
+                let h = w * 0.55;
+                let pts = vec![c + vec2(-w, h), c + vec2(0.0, h), c + vec2(0.0, -h), c + vec2(w, -h)];
+                painter.add(Shape::line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::DeadZone => {
+                // Flat in the middle, sloping away on both sides.
+                let w = 22.0 * z;
+                let a = w * 0.35;
+                let pts = vec![c + vec2(-w, -w * 0.5), c + vec2(-a, 0.0), c + vec2(a, 0.0), c + vec2(w, w * 0.5)];
+                painter.add(Shape::line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::Quantizer => {
+                // A rising staircase.
+                let w = 22.0 * z;
+                let h = w * 0.5;
+                let mut pts = Vec::new();
+                for i in 0..4 {
+                    let x0 = -w + (i as f32) * (2.0 * w / 4.0);
+                    let x1 = -w + ((i + 1) as f32) * (2.0 * w / 4.0);
+                    let y = h - (i as f32) * (2.0 * h / 3.0);
+                    pts.push(c + vec2(x0, y));
+                    pts.push(c + vec2(x1, y));
+                }
+                painter.add(Shape::line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::Bias => text(&format!("u + {}", clip(b.param("bias"), 6)), &FontId::proportional(13.0 * z)),
+            Kind::MinMax => {
+                let op = b.param("op").trim().to_lowercase();
+                let label = if op.starts_with("min") || op.starts_with("mín") || op.starts_with("men") { "mín" } else { "máx" };
+                text(label, &FontId::proportional(16.0 * z));
+            }
         }
     }
 }

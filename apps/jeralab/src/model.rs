@@ -31,7 +31,7 @@ fn preview_kind(kind: Kind) -> Option<&'static str> {
     match kind.group() {
         Group::Sources => Some("Señal que genera"),
         Group::Sinks => None,
-        _ if matches!(kind, Kind::Sum | Kind::Product | Kind::Function) => None,
+        _ if matches!(kind, Kind::Sum | Kind::Product | Kind::Function | Kind::MinMax) => None,
         _ => Some("Respuesta a un escalón unitario"),
     }
 }

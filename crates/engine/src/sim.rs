@@ -81,6 +81,22 @@ enum Op {
         lo: f64,
         hi: f64,
     },
+    Abs,
+    Sign,
+    DeadZone {
+        lo: f64,
+        hi: f64,
+    },
+    Quantizer {
+        step: f64,
+    },
+    Bias {
+        offset: f64,
+    },
+    /// `true` keeps the largest input, `false` the smallest.
+    MinMax {
+        want_max: bool,
+    },
     Scope,
     /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
     Zoh {
@@ -208,6 +224,33 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
                 return Err(err(b, "the lower limit is above the upper limit"));
             }
             (Op::Saturation { lo, hi }, 0, true)
+        }
+        Kind::Abs => (Op::Abs, 0, true),
+        Kind::Sign => (Op::Sign, 0, true),
+        Kind::DeadZone => {
+            let hi = scalar_param(it, b, "upper")?;
+            let lo = scalar_param(it, b, "lower")?;
+            if lo > hi {
+                return Err(err(b, "the lower limit is above the upper limit"));
+            }
+            (Op::DeadZone { lo, hi }, 0, true)
+        }
+        Kind::Quantizer => {
+            let step = scalar_param(it, b, "step")?;
+            if step <= 0.0 {
+                return Err(err(b, "the quantization interval must be positive"));
+            }
+            (Op::Quantizer { step }, 0, true)
+        }
+        Kind::Bias => (Op::Bias { offset: scalar_param(it, b, "bias")? }, 0, true),
+        Kind::MinMax => {
+            let op = b.param("op").trim().to_lowercase();
+            let want_max = match op.as_str() {
+                "max" | "máx" | "max." | "mayor" => true,
+                "min" | "mín" | "min." | "menor" => false,
+                _ => return Err(err(b, "the function must be min or max")),
+            };
+            (Op::MinMax { want_max }, 0, true)
         }
         Kind::Scope => (Op::Scope, 0, true),
         Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
@@ -435,6 +478,37 @@ impl Simulation {
                 Op::Lti(sys) => sys.output(x0, if sys.feedthrough() { u(0) } else { 0.0 }),
                 Op::Delay { delay, initial } => self.delayed(k, t, *delay, *initial),
                 Op::Saturation { lo, hi } => u(0).clamp(*lo, *hi),
+                Op::Abs => u(0).abs(),
+                Op::Sign => {
+                    let x = u(0);
+                    if x > 0.0 {
+                        1.0
+                    } else if x < 0.0 {
+                        -1.0
+                    } else {
+                        0.0
+                    }
+                }
+                Op::DeadZone { lo, hi } => {
+                    let x = u(0);
+                    if x > *hi {
+                        x - hi
+                    } else if x < *lo {
+                        x - lo
+                    } else {
+                        0.0
+                    }
+                }
+                Op::Quantizer { step } => (u(0) / step).round() * step,
+                Op::Bias { offset } => u(0) + offset,
+                Op::MinMax { want_max } => {
+                    let n = node.inputs.len().max(1);
+                    let mut acc = u(0);
+                    for i in 1..n {
+                        acc = if *want_max { acc.max(u(i)) } else { acc.min(u(i)) };
+                    }
+                    acc
+                }
                 Op::Scope => 0.0,
                 Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } => {
                     let ts = *ts;

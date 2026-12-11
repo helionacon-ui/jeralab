@@ -430,6 +430,8 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
     ("Matemáticas", "Suma", "Signos, por ejemplo +- o ++-"),
     ("Matemáticas", "Producto", "Número de entradas"),
     ("Matemáticas", "Función f(u)", "Expresión en u y t, por ejemplo sin(u)"),
+    ("Matemáticas", "Sesgo", "Suma una constante a la entrada: u + desplazamiento"),
+    ("Matemáticas", "Mínimo/Máximo", "Función (min o max) y número de entradas"),
     ("Continuos", "Integrador", "Condición inicial"),
     ("Continuos", "Derivada", "Sin parámetros"),
     ("Continuos", "Función de transferencia", "Numerador y denominador"),
@@ -440,6 +442,10 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
     ("Discretos", "Retardo unitario", "Periodo de muestreo y valor inicial"),
     ("Discretos", "Función de transferencia discreta", "Numerador y denominador en z, periodo"),
     ("No lineales", "Saturación", "Límites superior e inferior"),
+    ("No lineales", "Valor absoluto", "Sin parámetros: da |u|"),
+    ("No lineales", "Signo", "Sin parámetros: da −1, 0 o +1 según el signo"),
+    ("No lineales", "Zona muerta", "Límites superior e inferior de la banda sin respuesta"),
+    ("No lineales", "Cuantizador", "Intervalo de cuantización (redondea al múltiplo más cercano)"),
     ("Visualización", "Osciloscopio", "Número de entradas"),
 ];
 
