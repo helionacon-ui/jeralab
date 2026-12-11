@@ -1254,7 +1254,9 @@ help en la ventana de comandos lista todas: tf, zpk, ss, c2d, feedback, step, ls
 En «Ayuda» hay un buscador: escribe un comando (como help en MATLAB) y te dice cómo se usa. El botón «Guardar manual (PDF)» deja el manual completo en la carpeta JeraMath (exportados) para abrirlo con tu lector de PDF.
 
 ARCHIVOS
-Los scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en la carpeta de la app: Android/data/io.github.helionacon.jeralab/files/JeraMath (subcarpetas scripts, diagramas y exportados). En Samsung la ves en «Mis archivos» y desde el PC por USB; ahí puedes copiar un .m hecho en otro sitio y abrirlo en la app. save, load y csvread usan esa misma carpeta.";
+Tus scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en la carpeta de la app (Android/data/.../files/JeraMath), que save, load y csvread también usan.
+• Para VERLOS fuera de la app: «Exportar a Descargas» los copia a Descargas/JeraMath, visible en cualquier gestor.
+• Para ABRIR un .m que tienes en el teléfono o el PC: en el gestor de archivos, mantén pulsado el .m y elige «Abrir con» → JeraMath. Así se abre sin pedir ningún permiso (es lo que Play acepta). Android no deja que la app lea sola los archivos que creaste tú, por eso se abren así.";
 
 /// Insets in points from the content rect the system bars leave (pixels).
 fn insets(rect: [i32; 4], screen_px: [f32; 2], ppp: f32) -> [f32; 4] {
@@ -1575,11 +1577,16 @@ mod android {
             if is.is_null() {
                 return Err(format!("no se pudo abrir {name}"));
             }
+            read_stream(&mut env, &is)
+        }
+
+        /// Reads a Java InputStream to the end and closes it.
+        fn read_stream(env: &mut jni::JNIEnv, is: &JObject) -> Result<Vec<u8>, String> {
             let buf = env.new_byte_array(8192).map_err(e2s)?;
             let buf_obj = unsafe { JObject::from_raw(buf.as_raw()) };
             let mut out = Vec::new();
             loop {
-                let n = env.call_method(&is, "read", "([B)I", &[JValue::Object(&buf_obj)]).map_err(e2s)?.i().map_err(e2s)?;
+                let n = env.call_method(is, "read", "([B)I", &[JValue::Object(&buf_obj)]).map_err(e2s)?.i().map_err(e2s)?;
                 if n < 0 {
                     break;
                 }
@@ -1589,8 +1596,72 @@ mod android {
                     out.extend(chunk.into_iter().map(|b| b as u8));
                 }
             }
-            env.call_method(&is, "close", "()V", &[]).map_err(e2s)?;
+            env.call_method(is, "close", "()V", &[]).map_err(e2s)?;
             Ok(out)
+        }
+
+        fn string_of(env: &mut jni::JNIEnv, obj: JObject) -> Option<String> {
+            if obj.is_null() {
+                return None;
+            }
+            let js = unsafe { jni::objects::JString::from_raw(obj.into_raw()) };
+            env.get_string(&js).ok().map(|s| s.into())
+        }
+
+        /// A content URI's display name (the file name), via the OpenableColumns query.
+        fn display_name(env: &mut jni::JNIEnv, resolver: &JObject, uri: &JObject) -> Option<String> {
+            let proj = jstr_array(env, &["_display_name"]).ok()?;
+            let null = JObject::null();
+            let cursor = env
+                .call_method(
+                    resolver,
+                    "query",
+                    "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+                    &[JValue::Object(uri), JValue::Object(&proj), JValue::Object(&null), JValue::Object(&null), JValue::Object(&null)],
+                )
+                .ok()?
+                .l()
+                .ok()?;
+            if cursor.is_null() {
+                return None;
+            }
+            let has = env.call_method(&cursor, "moveToNext", "()Z", &[]).ok()?.z().ok()?;
+            let name = if has {
+                let s = env.call_method(&cursor, "getString", "(I)Ljava/lang/String;", &[JValue::Int(0)]).ok()?.l().ok()?;
+                string_of(env, s)
+            } else {
+                None
+            };
+            let _ = env.call_method(&cursor, "close", "()V", &[]);
+            name
+        }
+
+        /// If the app was opened on a file («Abrir con JeraMath»), returns its name and bytes.
+        pub fn opened_file(app: &AndroidApp) -> Option<(String, Vec<u8>)> {
+            let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
+            let mut env = vm.attach_current_thread().ok()?;
+            let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+            let intent = env.call_method(&activity, "getIntent", "()Landroid/content/Intent;", &[]).ok()?.l().ok()?;
+            if intent.is_null() {
+                return None;
+            }
+            let action = env.call_method(&intent, "getAction", "()Ljava/lang/String;", &[]).ok()?.l().ok()?;
+            if string_of(&mut env, action).as_deref() != Some("android.intent.action.VIEW") {
+                return None;
+            }
+            let uri = env.call_method(&intent, "getData", "()Landroid/net/Uri;", &[]).ok()?.l().ok()?;
+            if uri.is_null() {
+                return None;
+            }
+            let resolver = env.call_method(&activity, "getContentResolver", "()Landroid/content/ContentResolver;", &[]).ok()?.l().ok()?;
+            let name = display_name(&mut env, &resolver, &uri).unwrap_or_else(|| "importado.m".to_string());
+            let is =
+                env.call_method(&resolver, "openInputStream", "(Landroid/net/Uri;)Ljava/io/InputStream;", &[JValue::Object(&uri)]).ok()?.l().ok()?;
+            if is.is_null() {
+                return None;
+            }
+            let bytes = read_stream(&mut env, &is).ok()?;
+            Some((name, bytes))
         }
     }
 
@@ -1604,10 +1675,25 @@ mod android {
         // archivos». The files go in a JeraMath folder inside it.
         let data_dir = app.external_data_path().or_else(|| app.internal_data_path()).unwrap_or_else(|| std::path::PathBuf::from("."));
         let store = super::files::Store::app_folder(&data_dir);
+        // If the app was opened on a file («Abrir con JeraMath» from a file manager), bring it in.
+        let opened = dl::opened_file(&app);
+        if let Some((name, bytes)) = &opened {
+            let _ = store.import_file(name, bytes);
+        }
         let settings = app.internal_data_path().map(|d| d.join("settings.ron"));
         let options = eframe::NativeOptions { android_app: Some(app.clone()), persistence_path: settings, ..Default::default() };
-        let result =
-            eframe::run_native(super::APP_ID, options, Box::new(move |cc| Ok(Box::new(super::App::with_store(cc, Box::new(Activity(app)), store)))));
+        let result = eframe::run_native(
+            super::APP_ID,
+            options,
+            Box::new(move |cc| {
+                let mut jera = super::App::with_store(cc, Box::new(Activity(app)), store);
+                if let Some((name, bytes)) = opened {
+                    let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("importado").to_string();
+                    jera.load_script(&stem, jeralab_engine::mlang::interp::decode_text(&bytes));
+                }
+                Ok(Box::new(jera))
+            }),
+        );
         if let Err(e) = result {
             log::error!("JeraMath stopped: {e}");
         }
