@@ -70,3 +70,7 @@ packaging/android/package.sh                                  # APK (SDK, NDK, c
 
 El intérprete está escrito desde la documentación pública del lenguaje; no usa ni incluye código
 de GNU Octave ni de ningún otro programa. Licencia MIT o Apache-2.0.
+
+## Manual
+
+El manual de uso, con la referencia de funciones y los ejemplos por asignatura, está en [docs/manual/JeraLab - Manual de uso.pdf](docs/manual/JeraLab%20-%20Manual%20de%20uso.pdf). Se genera con `python3 docs/manual/make_manual.py`.

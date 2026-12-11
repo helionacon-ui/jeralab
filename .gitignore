@@ -8,3 +8,4 @@ packaging/android/.gradle
 packaging/android/build
 *.keystore
 *.jks
+__pycache__/
