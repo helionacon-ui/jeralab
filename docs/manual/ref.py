@@ -34,7 +34,7 @@ REFERENCE = [
  ("clear   clear x y   clearvars", "Borra todas las variables o las indicadas."),
  ("close all   clf   figure   figure(n)", "Cierra las figuras, limpia la actual, abre una nueva o va a la n."),
  ("who   whos", "Lista las variables (whos con tamaño y clase)."),
- ("help   help nombre   doc nombre", "Lista de funciones, o la sintaxis de una."),
+ ("help   help nombre   doc nombre", "Lista de funciones, o la sintaxis de una. En «Ayuda» hay el mismo buscador, y un botón que guarda este manual en PDF."),
  ("ejemplos   demo", "Abre el apartado de ejemplos por asignatura."),
  ("which nombre   exist('nombre')", "Dice si es una variable, una función o no existe."),
  ("format long   format short", "15 o 4 decimales al mostrar."),

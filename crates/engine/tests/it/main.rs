@@ -724,3 +724,18 @@ fn an_animation_loop_keeps_its_frames() {
     let it2 = run("figure; plot([0 1], [0 1]);");
     assert!(it2.figures[0].frames.is_empty());
 }
+
+#[test]
+fn help_text_gives_a_commands_usage_and_suggestions() {
+    let it = Interp::new();
+    // A command in the hint table shows its name and usage.
+    let step = jeralab_engine::mlang::builtins_x::help_text(&it, "step");
+    assert!(step.contains("step"), "help for step: {step}");
+    assert!(step.len() > "step".len(), "help for step has no usage: {step}");
+    // An unknown name near real ones suggests them rather than claiming nothing.
+    let near = jeralab_engine::mlang::builtins_x::help_text(&it, "bod");
+    assert!(near.contains("bode"), "near match for bod: {near}");
+    // A pure nonsense name is reported as missing.
+    let miss = jeralab_engine::mlang::builtins_x::help_text(&it, "zzqqxx");
+    assert!(miss.contains("zzqqxx"), "miss: {miss}");
+}

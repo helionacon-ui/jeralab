@@ -34,6 +34,8 @@ use files::{Folder, Store};
 use plots::{PlotId, PlotSettings};
 
 pub const APP_ID: &str = "JeraLab";
+/// The manual, bundled so «Guardar manual (PDF)» can drop it in the files folder.
+pub const MANUAL_PDF: &[u8] = include_bytes!("../../../docs/manual/JeraLab - Manual de uso.pdf");
 /// Shown in Ayuda so it's clear which build is installed. Set at build time by packaging; without
 /// it (a local run) it reads "local".
 pub const BUILD: &str = match option_env!("JERALAB_BUILD") {
@@ -199,6 +201,8 @@ pub struct App {
     pub(crate) png_out: Arc<Mutex<Option<Result<PathBuf, String>>>>,
     /// A figure the user asked to save as PNG, handled after it is drawn.
     pub(crate) save_plot_png: Option<PlotId>,
+    /// What the user typed in the Ayuda command search.
+    pub(crate) help_query: String,
     // Layout.
     pub(crate) page: Page,
     pub(crate) top_tab: TopTab,
@@ -264,6 +268,7 @@ impl App {
             anim: HashMap::new(),
             png_out: Arc::new(Mutex::new(None)),
             save_plot_png: None,
+            help_query: String::new(),
             page: saved.page,
             top_tab: saved.top_tab,
             ribbon: Ribbon::Home,
@@ -324,6 +329,17 @@ impl App {
             } else {
                 self.say("Todavía no tengo acceso. Concede «Acceso a todos los archivos» y vuelve a intentarlo", true);
             }
+        }
+    }
+
+    /// Writes the bundled manual PDF to the files folder so the user can open it.
+    pub(crate) fn save_manual(&mut self) {
+        match self.store.write_bytes("JeraLab - Manual de uso", "pdf", MANUAL_PDF) {
+            Ok(p) => {
+                let shown = self.store.display(&p);
+                self.say(format!("Manual guardado: {shown} (ábrelo con tu lector de PDF)"), false);
+            }
+            Err(e) => self.say(format!("No se pudo guardar el manual: {e}"), true),
         }
     }
 
@@ -729,13 +745,59 @@ impl App {
                     }
                 }
                 Dialog::Help => {
+                    let pal = theme::palette(false);
                     ui.heading("Ayuda");
-                    ui.label(
-                        egui::RichText::new(format!("JeraLab {} · build {}", env!("CARGO_PKG_VERSION"), BUILD))
-                            .small()
-                            .color(theme::palette(false).text_dim),
+                    ui.label(egui::RichText::new(format!("JeraLab {} · build {}", env!("CARGO_PKG_VERSION"), BUILD)).small().color(pal.text_dim));
+                    // Ask about a command, like MATLAB's help: type a name, see how it is used.
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("Pregunta por un comando (como «help» en MATLAB):").strong());
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.help_query)
+                            .hint_text("p. ej. step, bode, mstraj, jacobian")
+                            .desired_width(f32::INFINITY),
                     );
-                    egui::ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
+                    if r.changed() {
+                        self.help_query = self.help_query.trim().to_string();
+                    }
+                    let word = self.help_query.clone();
+                    if !word.is_empty() {
+                        // Matching names to pick from.
+                        let sugg = self.completions(&word);
+                        if !sugg.is_empty() && !jeralab_engine::mlang::builtins::all_names().contains(&word.as_str()) {
+                            ui.horizontal_wrapped(|ui| {
+                                for n in &sugg {
+                                    if ui
+                                        .add(egui::Button::new(egui::RichText::new(n).monospace().color(pal.accent)).fill(egui::Color32::WHITE))
+                                        .clicked()
+                                    {
+                                        self.help_query = n.clone();
+                                    }
+                                }
+                            });
+                        }
+                        let text = jeralab_engine::mlang::builtins_x::help_text(&self.interp, &self.help_query);
+                        egui::Frame::new()
+                            .fill(egui::Color32::WHITE)
+                            .stroke(egui::Stroke::new(1.0, pal.header))
+                            .corner_radius(4.0)
+                            .inner_margin(egui::Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(text).monospace().color(pal.text))
+                                        .wrap_mode(egui::TextWrapMode::Wrap)
+                                        .selectable(true),
+                                );
+                            });
+                    }
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("Todos los comandos y cómo se usan:").strong());
+                    if ui.button("📄  Guardar manual (PDF)").on_hover_text("Lo guarda en «exportados» para abrirlo con tu lector de PDF").clicked()
+                    {
+                        self.save_manual();
+                        keep = false;
+                    }
+                    ui.separator();
+                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                         ui.label(HELP);
                     });
                     ui.horizontal(|ui| {
@@ -842,6 +904,7 @@ Cada figura y cada osciloscopio tiene su ventana. En «Ajustes» puedes cambiar 
 
 FUNCIONES
 help en la ventana de comandos lista todas: tf, zpk, ss, c2d, feedback, step, lsim, bode, margin, nyquist, rlocus, pzmap, place, lqr, laplace, ztrans, ode45, eig, roots, plot, subplot…
+En «Ayuda» hay un buscador: escribe un comando (como help en MATLAB) y te dice cómo se usa. El botón «Guardar manual (PDF)» deja el manual completo en Documentos/JeraLab (exportados) para abrirlo con tu lector de PDF.
 
 ARCHIVOS
 Los scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en Documentos/JeraLab (carpetas scripts, diagramas y exportados): los ves con la app «Archivos» y desde el PC. Si copias ahí un .m hecho en otro sitio y no aparece, da permiso a la app: Ajustes → Aplicaciones → Acceso especial → Acceso a todos los archivos → JeraLab. save, load y csvread usan la carpeta Documentos/JeraLab.";

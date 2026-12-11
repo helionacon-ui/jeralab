@@ -488,6 +488,23 @@ fn vec_shape(like: &Matrix, data: Vec<f64>) -> Value {
     if like.rows == 1 { Value::Num(Matrix::row(data)) } else { col(data) }
 }
 
+/// The help text for a command name: its usage from HINTS, what kind of thing it is, or the
+/// nearest names. Used by `help`/`doc` and by the in-app command search.
+pub fn help_text(it: &Interp, word: &str) -> String {
+    if it.vars.contains_key(word) {
+        format!("'{word}' es una variable del espacio de trabajo.")
+    } else if it.functions.contains_key(word) {
+        format!("'{word}' es una función definida en un script.")
+    } else if let Some((_, hint)) = HINTS.iter().find(|(n, _)| *n == word) {
+        format!("{word}:  {hint}")
+    } else if super::builtins::exists(word) {
+        format!("'{word}' es una función incluida en JeraLab (sin texto de ayuda todavía).")
+    } else {
+        let near: Vec<&str> = super::builtins::all_names().into_iter().filter(|n| n.contains(word)).take(12).collect();
+        if near.is_empty() { format!("'{word}' no existe en JeraLab.") } else { format!("'{word}' no existe. Parecidas: {}", near.join(", ")) }
+    }
+}
+
 pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> Option<R<Vec<Value>>> {
     let f = name;
     // Functions of numbers that also take a system.
@@ -581,23 +598,7 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
     match name {
         "help" | "doc" | "which" | "lookfor" | "type" => {
             let word = arg_str(args, 0).ok_or(format!("{f}: which function?"))?;
-            let text = if it.vars.contains_key(&word) {
-                format!("'{word}' es una variable del espacio de trabajo.")
-            } else if it.functions.contains_key(&word) {
-                format!("'{word}' es una función definida en un script.")
-            } else if let Some((_, hint)) = HINTS.iter().find(|(n, _)| *n == word) {
-                format!(" {word}:  {hint}")
-            } else if super::builtins::exists(&word) {
-                format!("'{word}' es una función incluida en JeraLab (sin texto de ayuda todavía).")
-            } else {
-                let near: Vec<&str> = super::builtins::all_names().into_iter().filter(|n| n.contains(word.as_str())).take(12).collect();
-                if near.is_empty() {
-                    format!("'{word}' no existe en JeraLab.")
-                } else {
-                    format!("'{word}' no existe. Parecidas: {}", near.join(", "))
-                }
-            };
-            it.out.push_str(&text);
+            it.out.push_str(&help_text(it, &word));
             it.out.push('\n');
             Ok(Vec::new())
         }

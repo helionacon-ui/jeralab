@@ -138,6 +138,16 @@ impl Store {
         self.folder(Folder::Exports).join(format!("{}.png", clean_name(name)))
     }
 
+    /// Writes raw bytes (a PNG, the manual PDF…) into the exports folder as name.ext.
+    pub fn write_bytes(&self, name: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+        let p = self.folder(Folder::Exports).join(format!("{}.{ext}", clean_name(name)));
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
+        }
+        std::fs::write(&p, bytes).map_err(|e| format!("no se pudo guardar {}: {e}", p.display()))?;
+        Ok(p)
+    }
+
     pub fn write(&self, f: Folder, name: &str, text: &str) -> Result<PathBuf, String> {
         let p = self.path(f, name);
         if let Some(dir) = p.parent() {
