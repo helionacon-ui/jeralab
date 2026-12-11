@@ -36,5 +36,8 @@ for topic, expl in ref.MISSING:
     out.append(f'    ("{esc(topic)}", "{esc(expl)}"),')
 out.append("];")
 out.append("")
-open(os.path.join(root, "apps/jeralab/src/reference.rs"), "w").write("\n".join(out))
-print("apps/jeralab/src/reference.rs regenerado")
+dst = os.path.join(root, "apps/jeralab/src/reference.rs")
+open(dst, "w").write("\n".join(out))
+import subprocess
+subprocess.run(["rustfmt", dst], check=False)
+print("apps/jeralab/src/reference.rs regenerado y formateado")
