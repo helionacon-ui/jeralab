@@ -33,6 +33,8 @@ use files::{Folder, Store};
 use plots::{PlotId, PlotSettings};
 
 pub const APP_ID: &str = "JeraLab";
+/// The Android applicationId, as set in packaging/android/app/build.gradle.kts.
+pub const APP_PACKAGE: &str = "io.github.helionacon.jeralab";
 const SAVE_KEY: &str = "jeralab";
 
 /// What the shell can ask of the platform: on Android the activity, on the desktop nothing.
@@ -43,6 +45,13 @@ pub trait Platform {
         None
     }
     fn soft_keyboard(&self, _show: bool) {}
+    /// Whether the app may read and write shared storage (Android's "all files access"). The
+    /// desktop and old Android versions have nothing to grant, so they answer yes.
+    fn has_storage_access(&self) -> bool {
+        true
+    }
+    /// Opens the system screen where the user grants "all files access" to the app.
+    fn request_storage_access(&self) {}
 }
 
 pub struct NoPlatform;
@@ -195,6 +204,9 @@ pub struct App {
     pub(crate) dialog: Option<Dialog>,
     platform: Box<dyn Platform>,
     keyboard_shown: bool,
+    /// On Android, the shared `Documents/JeraLab` folder to move to once the user grants access;
+    /// `None` when already there or not applicable.
+    pending_documents: Option<PathBuf>,
     styled_for: Option<bool>,
     pub(crate) touch: bool,
 }
@@ -249,8 +261,31 @@ impl App {
             dialog: None,
             platform,
             keyboard_shown: false,
+            pending_documents: None,
             styled_for: None,
             touch: cfg!(target_os = "android"),
+        }
+    }
+
+    /// On Android, the folder to save into once the user grants storage access.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(crate) fn set_pending_documents(&mut self, documents: PathBuf) {
+        self.pending_documents = Some(documents);
+    }
+
+    /// If access has just been granted, move the working folder to Documents/JeraLab (bringing
+    /// across what was saved in the private folder) so files show on the PC.
+    pub(crate) fn upgrade_storage_if_granted(&mut self) {
+        if let Some(docs) = self.pending_documents.clone()
+            && self.platform.has_storage_access()
+        {
+            let store = Store::in_documents(&docs, self.store.root.clone());
+            if store.shared {
+                self.interp.data_dir = Some(store.root.clone());
+                self.store = store;
+                self.pending_documents = None;
+                self.say("Acceso concedido: ahora guardo en Documentos/JeraLab", false);
+            }
         }
     }
 
@@ -795,6 +830,10 @@ impl eframe::App for App {
             self.touch = touch;
         }
         self.handle_back(ctx);
+        // After the user returns from granting storage access, start using Documents/JeraLab.
+        if self.pending_documents.is_some() {
+            self.upgrade_storage_if_granted();
+        }
         let wants = ctx.egui_wants_keyboard_input();
         if wants != self.keyboard_shown {
             self.platform.soft_keyboard(wants);
@@ -858,6 +897,70 @@ mod android {
         fn soft_keyboard(&self, show: bool) {
             if show { self.0.show_soft_input(true) } else { self.0.hide_soft_input(true) }
         }
+        fn has_storage_access(&self) -> bool {
+            perms::has_all_files_access(&self.0)
+        }
+        fn request_storage_access(&self) {
+            perms::request_all_files_access(&self.0);
+        }
+    }
+
+    /// Asking Android, through JNI, about the "all files access" permission and opening the
+    /// screen where the user grants it. Everything is best-effort: on any hitch it leaves the
+    /// app in the private folder rather than failing.
+    #[allow(unsafe_code)]
+    mod perms {
+        use jni::objects::{JObject, JValue};
+        use winit::platform::android::activity::AndroidApp;
+
+        /// Runs `f` with a JNI environment attached to this thread.
+        fn with_env<T>(app: &AndroidApp, f: impl FnOnce(&mut jni::JNIEnv, &JObject) -> Option<T>) -> Option<T> {
+            // SAFETY: the pointers come from android-activity for the running activity and VM.
+            let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
+            let mut guard = vm.attach_current_thread().ok()?;
+            let activity = unsafe { JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
+            f(&mut guard, &activity)
+        }
+
+        /// True when the app may read and write all of shared storage. Before Android 11 there
+        /// is no such thing, and `isExternalStorageManager` is missing, so we answer yes and
+        /// leave it to the folder probe.
+        pub fn has_all_files_access(app: &AndroidApp) -> bool {
+            with_env(app, |env, _activity| {
+                let class = env.find_class("android/os/Environment").ok()?;
+                let r = env.call_static_method(class, "isExternalStorageManager", "()Z", &[]);
+                if env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_clear();
+                    return None;
+                }
+                r.ok()?.z().ok()
+            })
+            .unwrap_or(true)
+        }
+
+        /// Opens Settings at this app's "all files access" switch.
+        pub fn request_all_files_access(app: &AndroidApp) {
+            with_env(app, |env, activity| {
+                let action = env.new_string("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION").ok()?;
+                let uri_str = env.new_string(format!("package:{}", super::super::APP_PACKAGE)).ok()?;
+                let uri_class = env.find_class("android/net/Uri").ok()?;
+                let uri = env
+                    .call_static_method(uri_class, "parse", "(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&uri_str)])
+                    .ok()?
+                    .l()
+                    .ok()?;
+                let intent_class = env.find_class("android/content/Intent").ok()?;
+                let intent =
+                    env.new_object(&intent_class, "(Ljava/lang/String;Landroid/net/Uri;)V", &[JValue::Object(&action), JValue::Object(&uri)]).ok()?;
+                // FLAG_ACTIVITY_NEW_TASK, so it opens from a non-activity context cleanly.
+                let _ = env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[JValue::Int(0x1000_0000)]);
+                let _ = env.call_method(activity, "startActivity", "(Landroid/content/Intent;)V", &[JValue::Object(&intent)]);
+                if env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_clear();
+                }
+                Some(())
+            });
+        }
     }
 
     /// The entry point NativeActivity calls (`android.app.lib_name` in the manifest).
@@ -871,14 +974,27 @@ mod android {
         // (<storage>/Android/data/<package>/files).
         let documents =
             data_dir.ancestors().find(|p| p.file_name().is_some_and(|n| n == "Android")).and_then(|p| p.parent()).map(|p| p.join("Documents"));
-        let store = match documents {
-            Some(d) => super::files::Store::in_documents(&d, data_dir),
-            None => super::files::Store::new(data_dir),
+        // Only reach into Documents once the user has granted access; otherwise stay in the
+        // private folder and let the app offer the permission.
+        let granted = perms::has_all_files_access(&app);
+        let (store, pending) = match (&documents, granted) {
+            (Some(d), true) => (super::files::Store::in_documents(d, data_dir), None),
+            (Some(d), false) => (super::files::Store::new(data_dir), Some(d.clone())),
+            (None, _) => (super::files::Store::new(data_dir), None),
         };
         let settings = app.internal_data_path().map(|d| d.join("settings.ron"));
         let options = eframe::NativeOptions { android_app: Some(app.clone()), persistence_path: settings, ..Default::default() };
-        let result =
-            eframe::run_native(super::APP_ID, options, Box::new(move |cc| Ok(Box::new(super::App::with_store(cc, Box::new(Activity(app)), store)))));
+        let result = eframe::run_native(
+            super::APP_ID,
+            options,
+            Box::new(move |cc| {
+                let mut jera = super::App::with_store(cc, Box::new(Activity(app)), store);
+                if let Some(docs) = pending {
+                    jera.set_pending_documents(docs);
+                }
+                Ok(Box::new(jera))
+            }),
+        );
         if let Err(e) = result {
             log::error!("JeraLab stopped: {e}");
         }

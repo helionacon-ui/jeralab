@@ -572,7 +572,21 @@ impl App {
         let scripts = self.store.list(Folder::Scripts);
         let models = self.store.list(Folder::Diagrams);
         let exports = self.store.list(Folder::Exports);
-        if self.store.shared {
+        if self.pending_documents.is_some() {
+            // Saving works in a private folder, but the PC can't see it until access is granted.
+            egui::Frame::new().fill(pal.chrome).corner_radius(4.0).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                ui.label(RichText::new("Ahora mismo guardo en una carpeta privada que el PC no ve.").color(pal.text));
+                ui.label(
+                    RichText::new("Para usar Documentos/JeraLab (visible desde el PC y la app Archivos) concede «Acceso a todos los archivos».")
+                        .small()
+                        .color(pal.text_dim),
+                );
+                if icons::wide(ui, Icon::Folder, "Conceder acceso a archivos", false).clicked() {
+                    self.platform.request_storage_access();
+                }
+            });
+            ui.add_space(6.0);
+        } else if self.store.shared {
             ui.label(RichText::new("Documentos/JeraLab: lo ves desde la app Archivos y desde el PC.").small().color(pal.text_dim));
         }
         if scripts.is_empty() && models.is_empty() && exports.is_empty() {

@@ -1127,6 +1127,7 @@ dependencies = [
  "egui",
  "env_logger",
  "jeralab-engine",
+ "jni",
  "log",
  "serde",
  "serde_json",
