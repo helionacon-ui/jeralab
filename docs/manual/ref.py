@@ -327,11 +327,14 @@ BLOCKS = [
  ("Discretos", "Retenedor de orden cero", "Periodo de muestreo"),
  ("Discretos", "Retardo unitario", "Periodo de muestreo y valor inicial"),
  ("Discretos", "Función de transferencia discreta", "Numerador y denominador en z, periodo"),
+ ("Discretos", "Integrador discreto", "Periodo de muestreo y condición inicial (suma rectangular)"),
  ("No lineales", "Saturación", "Límites superior e inferior"),
  ("No lineales", "Valor absoluto", "Sin parámetros: da |u|"),
  ("No lineales", "Signo", "Sin parámetros: da −1, 0 o +1 según el signo"),
  ("No lineales", "Zona muerta", "Límites superior e inferior de la banda sin respuesta"),
  ("No lineales", "Cuantizador", "Intervalo de cuantización (redondea al múltiplo más cercano)"),
+ ("No lineales", "Relé con histéresis", "Puntos de activación y desactivación, y salidas activada y desactivada"),
+ ("No lineales", "Limitador de pendiente", "Pendiente máxima de subida y de bajada, y salida inicial"),
  ("Visualización", "Osciloscopio", "Número de entradas"),
 ]
 

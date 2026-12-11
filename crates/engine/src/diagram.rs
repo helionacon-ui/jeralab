@@ -33,6 +33,9 @@ pub enum Kind {
     Quantizer,
     Bias,
     MinMax,
+    Relay,
+    RateLimiter,
+    DiscreteIntegrator,
 }
 
 /// Where a block sits in the palette.
@@ -60,7 +63,7 @@ macro_rules! p {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 27] = [
+    pub const ALL: [Kind; 30] = [
         Kind::Constant,
         Kind::Step,
         Kind::Ramp,
@@ -84,9 +87,12 @@ impl Kind {
         Kind::Sign,
         Kind::DeadZone,
         Kind::Quantizer,
+        Kind::Relay,
+        Kind::RateLimiter,
         Kind::ZeroOrderHold,
         Kind::UnitDelay,
         Kind::DiscreteTf,
+        Kind::DiscreteIntegrator,
         Kind::Scope,
     ];
 
@@ -119,6 +125,9 @@ impl Kind {
             Kind::Quantizer => "Cuantizador",
             Kind::Bias => "Sesgo",
             Kind::MinMax => "Mínimo/Máximo",
+            Kind::Relay => "Relé con histéresis",
+            Kind::RateLimiter => "Limitador de pendiente",
+            Kind::DiscreteIntegrator => "Integrador discreto",
         }
     }
 
@@ -152,6 +161,9 @@ impl Kind {
             Kind::Quantizer => "Cuant",
             Kind::Bias => "Sesgo",
             Kind::MinMax => "MinMax",
+            Kind::Relay => "Rele",
+            Kind::RateLimiter => "Pendiente",
+            Kind::DiscreteIntegrator => "IntD",
         }
     }
 
@@ -160,8 +172,8 @@ impl Kind {
             Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock => Group::Sources,
             Kind::Gain | Kind::Sum | Kind::Product | Kind::Function | Kind::Bias | Kind::MinMax => Group::Math,
             Kind::Integrator | Kind::Derivative | Kind::TransferFn | Kind::Pid | Kind::Delay | Kind::LtiSystem => Group::Continuous,
-            Kind::ZeroOrderHold | Kind::UnitDelay | Kind::DiscreteTf => Group::Discrete,
-            Kind::Saturation | Kind::Abs | Kind::Sign | Kind::DeadZone | Kind::Quantizer => Group::Nonlinear,
+            Kind::ZeroOrderHold | Kind::UnitDelay | Kind::DiscreteTf | Kind::DiscreteIntegrator => Group::Discrete,
+            Kind::Saturation | Kind::Abs | Kind::Sign | Kind::DeadZone | Kind::Quantizer | Kind::Relay | Kind::RateLimiter => Group::Nonlinear,
             Kind::Scope => Group::Sinks,
         }
     }
@@ -202,6 +214,18 @@ impl Kind {
             Kind::Quantizer => &[p!("step", "Intervalo de cuantización", "0.1")],
             Kind::Bias => &[p!("bias", "Desplazamiento", "0")],
             Kind::MinMax => &[p!("op", "Función (min o max)", "max"), p!("inputs", "Entradas", "2")],
+            Kind::Relay => &[
+                p!("on", "Punto de activación", "0.5"),
+                p!("off", "Punto de desactivación", "-0.5"),
+                p!("on_val", "Salida activada", "1"),
+                p!("off_val", "Salida desactivada", "0"),
+            ],
+            Kind::RateLimiter => &[
+                p!("rising", "Pendiente máxima de subida", "1"),
+                p!("falling", "Pendiente máxima de bajada", "-1"),
+                p!("initial", "Salida inicial", "0"),
+            ],
+            Kind::DiscreteIntegrator => &[p!("ts", "Periodo de muestreo (s)", "0.1"), p!("initial", "Condición inicial", "0")],
         }
     }
 

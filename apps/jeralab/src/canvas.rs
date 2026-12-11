@@ -654,6 +654,26 @@ impl Canvas {
                 let label = if op.starts_with("min") || op.starts_with("mín") || op.starts_with("men") { "mín" } else { "máx" };
                 text(label, &FontId::proportional(16.0 * z));
             }
+            Kind::Relay => {
+                // The hysteresis loop: a lower branch switching up, an upper branch switching down.
+                let w = 20.0 * z;
+                let h = 11.0 * z;
+                let a = 7.0 * z;
+                painter.add(Shape::line(vec![c + vec2(-w, h), c + vec2(a, h), c + vec2(a, -h)], Stroke::new(2.0, pal.text)));
+                painter.add(Shape::line(vec![c + vec2(w, -h), c + vec2(-a, -h), c + vec2(-a, h)], Stroke::new(2.0, pal.text)));
+            }
+            Kind::RateLimiter => {
+                // A ramp that levels off: the output can only rise so fast.
+                let w = 22.0 * z;
+                let h = w * 0.5;
+                painter.add(Shape::line(vec![c + vec2(-w, h), c + vec2(w * 0.1, -h), c + vec2(w, -h)], Stroke::new(2.0, pal.text)));
+            }
+            Kind::DiscreteIntegrator => {
+                let f = FontId::proportional(13.5 * z);
+                painter.text(c - vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, "T", f.clone(), pal.text);
+                painter.line_segment([c + vec2(-r.width() * 0.3, 0.0), c + vec2(r.width() * 0.3, 0.0)], Stroke::new(1.2, pal.text));
+                painter.text(c + vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, "z − 1", f, pal.text);
+            }
         }
     }
 }

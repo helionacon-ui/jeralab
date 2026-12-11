@@ -839,3 +839,61 @@ fn min_max_selects_across_inputs() {
     assert!(build("max").iter().all(|v| (*v - 7.0).abs() < 1e-9), "max keeps the larger input");
     assert!(build("min").iter().all(|v| (*v - 3.0).abs() < 1e-9), "min keeps the smaller input");
 }
+
+#[test]
+fn relay_switches_with_hysteresis() {
+    // A sine of amplitude 1 drives the relay (on 0.5, off -0.5, levels 1 and 0 by default).
+    let mut d = Diagram::default();
+    let s = d.add(Kind::Sine, [0.0, 0.0]);
+    let r = d.add(Kind::Relay, [120.0, 0.0]);
+    let sc = d.add(Kind::Scope, [240.0, 0.0]);
+    if let Some(b) = d.block_mut(sc) {
+        b.params = vec!["2".into()];
+    }
+    d.connect(Port { block: s, port: 0 }, Port { block: r, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: r, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: s, port: 0 }, Port { block: sc, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+    let mut it = Interp::new();
+    let res = sim::simulate(&d, &mut it).unwrap_or_else(|e| panic!("{e}"));
+    let out = &res.scopes[0].signals[0];
+    let inp = &res.scopes[0].signals[1];
+    assert!(out.iter().all(|v| *v == 0.0 || *v == 1.0), "the output is only its two levels");
+    assert!(out.contains(&0.0) && out.contains(&1.0), "the output visits both levels");
+    // Inside the band the output is sometimes high and sometimes low — it depends on history.
+    let (mut high_in_band, mut low_in_band) = (false, false);
+    for (u, y) in inp.iter().zip(out) {
+        if u.abs() < 0.4 {
+            high_in_band |= *y == 1.0;
+            low_in_band |= *y == 0.0;
+        }
+    }
+    assert!(high_in_band && low_in_band, "inside the hysteresis band the output depends on the past");
+}
+
+#[test]
+fn rate_limiter_caps_the_slope() {
+    // A step to 10 through a limiter of unit rising/falling slope.
+    let (t, y) = through(Kind::RateLimiter, &["1", "-1", "0"], Kind::Step, &["0", "0", "10"]);
+    let h = t[1] - t[0];
+    for w in y.windows(2) {
+        assert!((w[1] - w[0]).abs() <= 1.0 * h + 1e-9, "no jump is faster than the slope limit");
+    }
+    let last = *y.last().unwrap_or_else(|| panic!("empty"));
+    assert!((last - 10.0).abs() < 0.05, "it reaches the input level after ramping: {last}");
+    let mid = y[y.len() / 2];
+    let mid_t = t[t.len() / 2];
+    assert!((mid - mid_t).abs() < 0.1, "mid-ramp the output follows a unit slope");
+}
+
+#[test]
+fn discrete_integrator_accumulates_in_steps() {
+    // A constant 2 integrated with T = 0.5 s: each sample adds T·u = 1, held in between.
+    let (t, y) = through(Kind::DiscreteIntegrator, &["0.5", "0"], Kind::Constant, &["2"]);
+    assert!(y.windows(2).all(|w| w[1] >= w[0] - 1e-9), "the accumulator never falls for a positive input");
+    for v in &y {
+        assert!((v - v.round()).abs() < 1e-6, "between samples the output holds a whole multiple of T·u");
+    }
+    let last = *y.last().unwrap_or_else(|| panic!("empty"));
+    assert!((last - 20.0).abs() < 1e-6, "the rectangular sum matches the integral of 2 over 10 s: {last}");
+    assert!(t.len() > 50, "enough points to see the staircase");
+}

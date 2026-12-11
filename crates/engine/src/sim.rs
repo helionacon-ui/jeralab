@@ -97,6 +97,24 @@ enum Op {
     MinMax {
         want_max: bool,
     },
+    /// On–off output with hysteresis: switches at `on`/`off`, holds in between.
+    Relay {
+        on: f64,
+        off: f64,
+        on_val: f64,
+        off_val: f64,
+    },
+    /// Limits how fast the output may change (slope per second), up and down.
+    RateLimiter {
+        rising: f64,
+        falling: f64,
+        initial: f64,
+    },
+    /// Forward-Euler accumulator sampled every `ts`.
+    DiscreteIntegrator {
+        ts: f64,
+        initial: f64,
+    },
     Scope,
     /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
     Zoh {
@@ -252,6 +270,26 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
             };
             (Op::MinMax { want_max }, 0, true)
         }
+        Kind::Relay => {
+            let on = scalar_param(it, b, "on")?;
+            let off = scalar_param(it, b, "off")?;
+            if on < off {
+                return Err(err(b, "the switch-on point must not be below the switch-off point"));
+            }
+            (Op::Relay { on, off, on_val: scalar_param(it, b, "on_val")?, off_val: scalar_param(it, b, "off_val")? }, 0, true)
+        }
+        Kind::RateLimiter => {
+            let rising = scalar_param(it, b, "rising")?;
+            let falling = scalar_param(it, b, "falling")?;
+            if rising < 0.0 {
+                return Err(err(b, "the rising slope limit can't be negative"));
+            }
+            if falling > 0.0 {
+                return Err(err(b, "the falling slope limit can't be positive"));
+            }
+            (Op::RateLimiter { rising, falling, initial: scalar_param(it, b, "initial")? }, 0, true)
+        }
+        Kind::DiscreteIntegrator => (Op::DiscreteIntegrator { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
         Kind::Scope => (Op::Scope, 0, true),
         Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
         Kind::UnitDelay => (Op::UnitDelay { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
@@ -314,6 +352,8 @@ pub struct Simulation {
     next_hit: Vec<u64>,
     /// True while the outputs computed are those of a recorded step (not a Runge–Kutta stage).
     major: bool,
+    /// The fixed step `h`, so blocks that limit a rate know the time between major steps.
+    step: f64,
 }
 
 impl Simulation {
@@ -345,10 +385,20 @@ impl Simulation {
             .map(|nd| match &nd.op {
                 Op::DiscreteLti { sys, .. } => vec![0.0; sys.order()],
                 Op::UnitDelay { initial, .. } => vec![*initial],
+                Op::DiscreteIntegrator { initial, .. } => vec![*initial],
                 _ => Vec::new(),
             })
             .collect();
-        let held = nodes.iter().map(|nd| if let Op::UnitDelay { initial, .. } = nd.op { initial } else { 0.0 }).collect();
+        let held = nodes
+            .iter()
+            .map(|nd| match &nd.op {
+                Op::UnitDelay { initial, .. } => *initial,
+                Op::Relay { off_val, .. } => *off_val,
+                Op::RateLimiter { initial, .. } => *initial,
+                Op::DiscreteIntegrator { initial, .. } => *initial,
+                _ => 0.0,
+            })
+            .collect();
         Ok(Self {
             nodes,
             order,
@@ -360,6 +410,7 @@ impl Simulation {
             held,
             next_hit: vec![0; n],
             major: false,
+            step: 0.0,
         })
     }
 
@@ -509,8 +560,30 @@ impl Simulation {
                     }
                     acc
                 }
+                Op::Relay { on, off, on_val, off_val } => {
+                    if self.major {
+                        let x = u(0);
+                        self.held[k] = if x >= *on {
+                            *on_val
+                        } else if x <= *off {
+                            *off_val
+                        } else {
+                            self.held[k]
+                        };
+                    }
+                    self.held[k]
+                }
+                Op::RateLimiter { rising, falling, .. } => {
+                    if self.major {
+                        let prev = self.held[k];
+                        let up = prev + rising * self.step;
+                        let down = prev + falling * self.step;
+                        self.held[k] = u(0).clamp(down, up);
+                    }
+                    self.held[k]
+                }
                 Op::Scope => 0.0,
-                Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } => {
+                Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } | Op::DiscreteIntegrator { ts, .. } => {
                     let ts = *ts;
                     let hit = self.major && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts;
                     if hit {
@@ -519,6 +592,7 @@ impl Simulation {
                             Op::Zoh { .. } => uk,
                             Op::UnitDelay { .. } => self.dstate[k][0],
                             Op::DiscreteLti { sys, .. } => sys.output(&self.dstate[k], uk),
+                            Op::DiscreteIntegrator { .. } => self.dstate[k][0],
                             _ => 0.0,
                         };
                         self.held[k] = out;
@@ -560,6 +634,7 @@ impl Simulation {
         if steps > 1_000_000 {
             return Err(SimError { block: None, message: format!("{steps} steps is too many: make the step larger or the time shorter") });
         }
+        self.step = h;
         let n = self.nodes.len();
         let mut x = self.initial_state();
         let ns = self.n_states;
@@ -574,10 +649,9 @@ impl Simulation {
                     block: self.nodes[k].block.id,
                     name: self.nodes[k].block.name.clone(),
                     signals: vec![Vec::with_capacity(steps + 1); self.nodes[k].inputs.len()],
-                    discrete: self.nodes[k]
-                        .inputs
-                        .iter()
-                        .all(|&(s, _)| matches!(self.nodes[s].op, Op::Zoh { .. } | Op::UnitDelay { .. } | Op::DiscreteLti { .. })),
+                    discrete: self.nodes[k].inputs.iter().all(|&(s, _)| {
+                        matches!(self.nodes[s].op, Op::Zoh { .. } | Op::UnitDelay { .. } | Op::DiscreteLti { .. } | Op::DiscreteIntegrator { .. })
+                    }),
                 })
                 .collect(),
         };
@@ -595,7 +669,7 @@ impl Simulation {
             }
             for k in 0..n {
                 // Sampled blocks advance their state at their sample instants.
-                if let Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } = self.nodes[k].op
+                if let Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } | Op::DiscreteIntegrator { ts, .. } = self.nodes[k].op
                     && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts
                 {
                     let uk = self.nodes[k].inputs.first().map_or(0.0, |&(s, _)| y[s]);
@@ -606,6 +680,7 @@ impl Simulation {
                             sys.derivative(&self.dstate[k], uk, &mut next);
                             self.dstate[k] = next;
                         }
+                        Op::DiscreteIntegrator { .. } => self.dstate[k][0] += ts * uk,
                         _ => {}
                     }
                     while t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts {
