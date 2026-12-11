@@ -376,11 +376,11 @@ fn linprog(args: &[Value]) -> R<Vec<Value>> {
     let shift = |j: usize| if lower(j).is_finite() { lower(j) } else { 0.0 };
     // Every row as (coefficients over x, kind, right-hand side): kind 0 is "≤", 1 is "=".
     let mut rows: Vec<(Vec<f64>, u8, f64)> = Vec::new();
-    for r in 0..a.rows {
-        rows.push(((0..n).map(|j| a.get(r, j)).collect(), 0, b.data[r]));
+    for (r, right) in b.data.iter().enumerate().take(a.rows) {
+        rows.push(((0..n).map(|j| a.get(r, j)).collect(), 0, *right));
     }
-    for r in 0..aeq.rows {
-        rows.push(((0..n).map(|j| aeq.get(r, j)).collect(), 1, beq.data[r]));
+    for (r, right) in beq.data.iter().enumerate().take(aeq.rows) {
+        rows.push(((0..n).map(|j| aeq.get(r, j)).collect(), 1, *right));
     }
     for j in 0..n {
         if upper(j).is_finite() {
@@ -762,10 +762,10 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
             let df = (n - p) as f64;
             let mse = sse / df;
             let mut table = Matrix::filled(p, 4, 0.0);
-            for j in 0..p {
+            for (j, estimate) in beta.data.iter().enumerate().take(p) {
                 let se = (mse * xtx_inv.get(j, j)).sqrt();
-                let t = beta.data[j] / se;
-                table.set(j, 0, beta.data[j]);
+                let t = estimate / se;
+                table.set(j, 0, *estimate);
                 table.set(j, 1, se);
                 table.set(j, 2, t);
                 table.set(j, 3, 2.0 * (1.0 - t_cdf(t.abs(), df)));
