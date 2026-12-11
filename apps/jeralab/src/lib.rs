@@ -53,6 +53,25 @@ pub trait Platform {
         None
     }
     fn soft_keyboard(&self, _show: bool) {}
+
+    /// Whether this platform can copy files to and from the public Downloads folder. Off by
+    /// default; Android turns it on.
+    fn has_downloads(&self) -> bool {
+        false
+    }
+    /// Copies `bytes` into the device's Download/JeraMath as `name` (with its extension), so the
+    /// file shows up in any file manager. Returns a short description of where it went.
+    fn export_to_downloads(&self, _name: &str, _bytes: &[u8]) -> Result<String, String> {
+        Err("no disponible".into())
+    }
+    /// The names (with extension) of the files in Download/JeraMath, to bring into the app.
+    fn list_downloads(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Reads a file's bytes from Download/JeraMath.
+    fn read_download(&self, _name: &str) -> Result<Vec<u8>, String> {
+        Err("no disponible".into())
+    }
 }
 
 pub struct NoPlatform;
@@ -348,6 +367,46 @@ impl App {
                 self.say(format!("Manual guardado: {shown} (ábrelo con tu lector de PDF)"), false);
             }
             Err(e) => self.say(format!("No se pudo guardar el manual: {e}"), true),
+        }
+    }
+
+    /// Copies every saved file to the device's Download/JeraMath, where any file manager can see it.
+    pub(crate) fn export_downloads(&mut self) {
+        let files = self.store.all_files();
+        if files.is_empty() {
+            self.say("No hay archivos que exportar todavía.", false);
+            return;
+        }
+        let (mut ok, mut err) = (0usize, None);
+        for (name, bytes) in files {
+            match self.platform.export_to_downloads(&name, &bytes) {
+                Ok(_) => ok += 1,
+                Err(e) => err = Some(e),
+            }
+        }
+        match err {
+            None => self.say(format!("{ok} archivo(s) copiados a Descargas/JeraMath (visible en el gestor de archivos)."), false),
+            Some(e) => self.say(format!("Copiados {ok}. No se pudo copiar el resto: {e}"), true),
+        }
+    }
+
+    /// Brings the files in Download/JeraMath into the app's folder, so they appear in «Carpeta actual».
+    pub(crate) fn import_downloads(&mut self) {
+        let names = self.platform.list_downloads();
+        if names.is_empty() {
+            self.say("No hay archivos en Descargas/JeraMath.", false);
+            return;
+        }
+        let (mut ok, mut err) = (0usize, None);
+        for name in names {
+            match self.platform.read_download(&name).and_then(|b| self.store.import_file(&name, &b).map(|_| ())) {
+                Ok(()) => ok += 1,
+                Err(e) => err = Some(e),
+            }
+        }
+        match err {
+            None => self.say(format!("{ok} archivo(s) traídos de Descargas/JeraMath."), false),
+            Some(e) => self.say(format!("Traídos {ok}. Con algún problema: {e}"), true),
         }
     }
 
@@ -1295,6 +1354,230 @@ mod android {
         }
         fn soft_keyboard(&self, show: bool) {
             if show { self.0.show_soft_input(true) } else { self.0.hide_soft_input(true) }
+        }
+        fn has_downloads(&self) -> bool {
+            true
+        }
+        fn export_to_downloads(&self, name: &str, bytes: &[u8]) -> Result<String, String> {
+            dl::export(&self.0, name, bytes)
+        }
+        fn list_downloads(&self) -> Vec<String> {
+            dl::list(&self.0).unwrap_or_default()
+        }
+        fn read_download(&self, name: &str) -> Result<Vec<u8>, String> {
+            dl::read(&self.0, name)
+        }
+    }
+
+    /// Copies files to and from the device's public Download/JeraMath folder with MediaStore, so
+    /// any file manager can see them and no storage permission is needed. All through JNI, since
+    /// MediaStore is a Java API; each call attaches to the JVM for the current thread.
+    mod dl {
+        use jni::objects::{JObject, JValue};
+        use jni::JavaVM;
+        use winit::platform::android::activity::AndroidApp;
+
+        const REL: &str = "Download/JeraMath";
+        const REL_SLASH: &str = "Download/JeraMath/";
+
+        fn e2s<E: std::fmt::Display>(e: E) -> String {
+            e.to_string()
+        }
+
+        /// A Java String as a local object, ready to pass as an argument.
+        fn jstr(env: &mut jni::JNIEnv, s: &str) -> Result<JObject<'static>, String> {
+            let j = env.new_string(s).map_err(e2s)?;
+            Ok(unsafe { JObject::from_raw(j.into_raw()) })
+        }
+
+        /// A Java String[] with the given elements.
+        fn jstr_array(env: &mut jni::JNIEnv, items: &[&str]) -> Result<JObject<'static>, String> {
+            let first = jstr(env, items.first().copied().unwrap_or(""))?;
+            let arr = env.new_object_array(items.len() as i32, "java/lang/String", &first).map_err(e2s)?;
+            for (i, s) in items.iter().enumerate().skip(1) {
+                let v = jstr(env, s)?;
+                env.set_object_array_element(&arr, i as i32, &v).map_err(e2s)?;
+            }
+            Ok(unsafe { JObject::from_raw(arr.into_raw()) })
+        }
+
+        fn put_string(env: &mut jni::JNIEnv, values: &JObject, key: &str, val: &str) -> Result<(), String> {
+            let k = jstr(env, key)?;
+            let v = jstr(env, val)?;
+            env.call_method(values, "put", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&k), JValue::Object(&v)])
+                .map_err(e2s)?;
+            Ok(())
+        }
+
+        /// Attaches to the JVM and gives the content resolver and the Downloads collection URI.
+        fn resolver_and_collection<'a>(
+            env: &mut jni::JNIEnv<'a>,
+            app: &AndroidApp,
+        ) -> Result<(JObject<'a>, JObject<'a>), String> {
+            let ctx = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+            let resolver = env
+                .call_method(&ctx, "getContentResolver", "()Landroid/content/ContentResolver;", &[])
+                .map_err(e2s)?
+                .l()
+                .map_err(e2s)?;
+            let collection = env
+                .get_static_field("android/provider/MediaStore$Downloads", "EXTERNAL_CONTENT_URI", "Landroid/net/Uri;")
+                .map_err(e2s)?
+                .l()
+                .map_err(e2s)?;
+            Ok((resolver, collection))
+        }
+
+        pub fn export(app: &AndroidApp, name: &str, bytes: &[u8]) -> Result<String, String> {
+            let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(e2s)?;
+            let mut env = vm.attach_current_thread().map_err(e2s)?;
+            let (resolver, collection) = resolver_and_collection(&mut env, app)?;
+            // Replace a file of the same name instead of letting MediaStore make "name (1)".
+            let _ = delete_named(&mut env, &resolver, &collection, name);
+            let values = env.new_object("android/content/ContentValues", "()V", &[]).map_err(e2s)?;
+            put_string(&mut env, &values, "_display_name", name)?;
+            put_string(&mut env, &values, "relative_path", REL)?;
+            put_string(&mut env, &values, "mime_type", "application/octet-stream")?;
+            let uri = env
+                .call_method(
+                    &resolver,
+                    "insert",
+                    "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
+                    &[JValue::Object(&collection), JValue::Object(&values)],
+                )
+                .map_err(e2s)?
+                .l()
+                .map_err(e2s)?;
+            if uri.is_null() {
+                return Err("MediaStore no aceptó el archivo".into());
+            }
+            let os = env
+                .call_method(&resolver, "openOutputStream", "(Landroid/net/Uri;)Ljava/io/OutputStream;", &[JValue::Object(&uri)])
+                .map_err(e2s)?
+                .l()
+                .map_err(e2s)?;
+            let arr = env.byte_array_from_slice(bytes).map_err(e2s)?;
+            let arr_obj = unsafe { JObject::from_raw(arr.into_raw()) };
+            env.call_method(&os, "write", "([B)V", &[JValue::Object(&arr_obj)]).map_err(e2s)?;
+            env.call_method(&os, "flush", "()V", &[]).map_err(e2s)?;
+            env.call_method(&os, "close", "()V", &[]).map_err(e2s)?;
+            Ok(REL.into())
+        }
+
+        fn delete_named(env: &mut jni::JNIEnv, resolver: &JObject, collection: &JObject, name: &str) -> Result<(), String> {
+            let sel = jstr(env, "relative_path=? AND _display_name=?")?;
+            let args = jstr_array(env, &[REL_SLASH, name])?;
+            env.call_method(
+                resolver,
+                "delete",
+                "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+                &[JValue::Object(collection), JValue::Object(&sel), JValue::Object(&args)],
+            )
+            .map_err(e2s)?;
+            Ok(())
+        }
+
+        pub fn list(app: &AndroidApp) -> Result<Vec<String>, String> {
+            let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(e2s)?;
+            let mut env = vm.attach_current_thread().map_err(e2s)?;
+            let (resolver, collection) = resolver_and_collection(&mut env, app)?;
+            let proj = jstr_array(&mut env, &["_display_name"])?;
+            let sel = jstr(&mut env, "relative_path=?")?;
+            let args = jstr_array(&mut env, &[REL_SLASH])?;
+            let null = JObject::null();
+            let cursor = env
+                .call_method(
+                    &resolver,
+                    "query",
+                    "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+                    &[JValue::Object(&collection), JValue::Object(&proj), JValue::Object(&sel), JValue::Object(&args), JValue::Object(&null)],
+                )
+                .map_err(e2s)?
+                .l()
+                .map_err(e2s)?;
+            if cursor.is_null() {
+                return Ok(Vec::new());
+            }
+            let mut out = Vec::new();
+            loop {
+                let has = env.call_method(&cursor, "moveToNext", "()Z", &[]).map_err(e2s)?.z().map_err(e2s)?;
+                if !has {
+                    break;
+                }
+                let s = env.call_method(&cursor, "getString", "(I)Ljava/lang/String;", &[JValue::Int(0)]).map_err(e2s)?.l().map_err(e2s)?;
+                if !s.is_null() {
+                    let js = unsafe { jni::objects::JString::from_raw(s.into_raw()) };
+                    let text: String = env.get_string(&js).map_err(e2s)?.into();
+                    out.push(text);
+                }
+            }
+            env.call_method(&cursor, "close", "()V", &[]).map_err(e2s)?;
+            Ok(out)
+        }
+
+        pub fn read(app: &AndroidApp, name: &str) -> Result<Vec<u8>, String> {
+            let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(e2s)?;
+            let mut env = vm.attach_current_thread().map_err(e2s)?;
+            let (resolver, collection) = resolver_and_collection(&mut env, app)?;
+            let proj = jstr_array(&mut env, &["_id"])?;
+            let sel = jstr(&mut env, "relative_path=? AND _display_name=?")?;
+            let args = jstr_array(&mut env, &[REL_SLASH, name])?;
+            let null = JObject::null();
+            let cursor = env
+                .call_method(
+                    &resolver,
+                    "query",
+                    "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+                    &[JValue::Object(&collection), JValue::Object(&proj), JValue::Object(&sel), JValue::Object(&args), JValue::Object(&null)],
+                )
+                .map_err(e2s)?
+                .l()
+                .map_err(e2s)?;
+            if cursor.is_null() {
+                return Err(format!("no se encontró {name}"));
+            }
+            let has = env.call_method(&cursor, "moveToNext", "()Z", &[]).map_err(e2s)?.z().map_err(e2s)?;
+            if !has {
+                env.call_method(&cursor, "close", "()V", &[]).map_err(e2s)?;
+                return Err(format!("no se encontró {name}"));
+            }
+            let id = env.call_method(&cursor, "getLong", "(I)J", &[JValue::Int(0)]).map_err(e2s)?.j().map_err(e2s)?;
+            env.call_method(&cursor, "close", "()V", &[]).map_err(e2s)?;
+            // uri = ContentUris.withAppendedId(collection, id)
+            let uri = env
+                .call_static_method(
+                    "android/content/ContentUris",
+                    "withAppendedId",
+                    "(Landroid/net/Uri;J)Landroid/net/Uri;",
+                    &[JValue::Object(&collection), JValue::Long(id)],
+                )
+                .map_err(e2s)?
+                .l()
+                .map_err(e2s)?;
+            let is = env
+                .call_method(&resolver, "openInputStream", "(Landroid/net/Uri;)Ljava/io/InputStream;", &[JValue::Object(&uri)])
+                .map_err(e2s)?
+                .l()
+                .map_err(e2s)?;
+            if is.is_null() {
+                return Err(format!("no se pudo abrir {name}"));
+            }
+            let buf = env.new_byte_array(8192).map_err(e2s)?;
+            let buf_obj = unsafe { JObject::from_raw(buf.as_raw()) };
+            let mut out = Vec::new();
+            loop {
+                let n = env.call_method(&is, "read", "([B)I", &[JValue::Object(&buf_obj)]).map_err(e2s)?.i().map_err(e2s)?;
+                if n < 0 {
+                    break;
+                }
+                if n > 0 {
+                    let mut chunk = vec![0i8; n as usize];
+                    env.get_byte_array_region(&buf, 0, &mut chunk).map_err(e2s)?;
+                    out.extend(chunk.into_iter().map(|b| b as u8));
+                }
+            }
+            env.call_method(&is, "close", "()V", &[]).map_err(e2s)?;
+            Ok(out)
         }
     }
 

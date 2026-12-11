@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId = "io.github.helionacon.jeralab"
         // Android 8 and later; the Galaxy A54 and the Tab S9 FE run Android 13 or later.
-        minSdk = 26
+        minSdk = 29
         targetSdk = 35
         // Every CI build gets a higher number (the run number), so Android installs it as an update.
         val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toIntOrNull() ?: 0

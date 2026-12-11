@@ -1128,6 +1128,7 @@ dependencies = [
  "env_logger",
  "image",
  "jeralab-engine",
+ "jni",
  "log",
  "serde",
  "serde_json",

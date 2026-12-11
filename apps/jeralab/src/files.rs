@@ -182,6 +182,40 @@ impl Store {
         std::fs::remove_file(self.existing(f, name)).map_err(|e| e.to_string())
     }
 
+    /// Every saved file as (file name with extension, bytes), to copy out to Downloads.
+    pub fn all_files(&self) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        for f in [Folder::Scripts, Folder::Diagrams, Folder::Exports] {
+            for name in self.list(f) {
+                let p = self.existing(f, &name);
+                if let Ok(bytes) = std::fs::read(&p) {
+                    let fname = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| format!("{}.{}", clean_name(&name), f.extension()));
+                    out.push((fname, bytes));
+                }
+            }
+        }
+        out
+    }
+
+    /// Saves an imported file, choosing its folder from the name's extension.
+    pub fn import_file(&self, filename: &str, bytes: &[u8]) -> Result<Folder, String> {
+        let ext = Path::new(filename).extension().and_then(|e| e.to_str()).unwrap_or("");
+        let f = [Folder::Scripts, Folder::Diagrams, Folder::Exports]
+            .into_iter()
+            .find(|fo| fo.extension().eq_ignore_ascii_case(ext))
+            .ok_or_else(|| format!("tipo no reconocido: {filename}"))?;
+        let stem = Path::new(filename).file_stem().and_then(|s| s.to_str()).unwrap_or(filename);
+        let p = self.path(f, stem);
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
+        }
+        std::fs::write(&p, bytes).map_err(|e| format!("no se pudo guardar {}: {e}", p.display()))?;
+        Ok(f)
+    }
+
     pub fn display(&self, p: &Path) -> String {
         p.strip_prefix(&self.root).map(|r| r.display().to_string()).unwrap_or_else(|_| p.display().to_string())
     }

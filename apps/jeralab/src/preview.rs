@@ -50,4 +50,31 @@ impl jeralab::Platform for Bars {
             KEYBOARD.store(show, std::sync::atomic::Ordering::Relaxed);
         }
     }
+
+    // On the desktop, a local folder stands in for the phone's Download/JeraMath so the
+    // export/import buttons can be tried out. Set JERALAB_DOWNLOADS to choose it.
+    fn has_downloads(&self) -> bool {
+        true
+    }
+    fn export_to_downloads(&self, name: &str, bytes: &[u8]) -> Result<String, String> {
+        let dir = downloads_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let p = dir.join(name);
+        std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+        Ok(p.display().to_string())
+    }
+    fn list_downloads(&self) -> Vec<String> {
+        let Ok(rd) = std::fs::read_dir(downloads_dir()) else { return Vec::new() };
+        rd.filter_map(Result::ok).filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().to_string()).collect()
+    }
+    fn read_download(&self, name: &str) -> Result<Vec<u8>, String> {
+        std::fs::read(downloads_dir().join(name)).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn downloads_dir() -> std::path::PathBuf {
+    std::env::var_os("JERALAB_DOWNLOADS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("jeralab-descargas").join("JeraMath"))
 }

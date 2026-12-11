@@ -628,6 +628,23 @@ impl App {
         let scripts = self.store.list(Folder::Scripts);
         let models = self.store.list(Folder::Diagrams);
         let exports = self.store.list(Folder::Exports);
+        if self.platform.has_downloads() {
+            ui.horizontal_wrapped(|ui| {
+                if icons::wide(ui, Icon::Save, "Exportar a Descargas", false)
+                    .on_hover_text("Copia tus archivos a Descargas/JeraMath, visible en el gestor de archivos")
+                    .clicked()
+                {
+                    self.export_downloads();
+                }
+                if icons::wide(ui, Icon::Open, "Traer de Descargas", false)
+                    .on_hover_text("Trae a la app los archivos que haya en Descargas/JeraMath")
+                    .clicked()
+                {
+                    self.import_downloads();
+                }
+            });
+            ui.add_space(4.0);
+        }
         if scripts.is_empty() && models.is_empty() && exports.is_empty() {
             ui.label(RichText::new("La carpeta está vacía. Guarda un script o un modelo y aparecerá aquí.").small().color(pal.text_dim));
         }
