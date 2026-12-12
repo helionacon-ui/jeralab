@@ -57,7 +57,13 @@ fn preview_kind(kind: Kind) -> Option<&'static str> {
     match kind.group() {
         Group::Sources => Some("Señal que genera"),
         Group::Sinks => None,
-        _ if matches!(kind, Kind::Sum | Kind::Product | Kind::Function | Kind::MinMax | Kind::Switch | Kind::WeightedSum) => None,
+        _ if matches!(
+            kind,
+            Kind::Sum | Kind::Product | Kind::Function | Kind::MinMax | Kind::Switch | Kind::WeightedSum | Kind::Lookup2D | Kind::VarDelay
+        ) =>
+        {
+            None
+        }
         _ => Some("Respuesta a un escalón unitario"),
     }
 }

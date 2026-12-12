@@ -144,6 +144,24 @@ enum Op {
     DiscreteDerivative {
         ts: f64,
     },
+    /// Bilinear surface: inputs x and y mapped through `z` (column-major, `ys.len()` rows).
+    Lookup2D {
+        xs: Vec<f64>,
+        ys: Vec<f64>,
+        z: Vec<f64>,
+    },
+    /// Reproducible two-level pseudo-random pulses, a fresh draw every `ts`.
+    RandomPulses {
+        low: f64,
+        high: f64,
+        ts: f64,
+        seed: u64,
+    },
+    /// Transport delay whose delay time comes from the second input (0..=`max`).
+    VarDelay {
+        max: f64,
+        initial: f64,
+    },
     Scope,
     /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
     Zoh {
@@ -190,6 +208,39 @@ fn vector_param(it: &mut Interp, b: &Block, key: &str) -> Result<Vec<f64>, SimEr
         return Err(err(b, format!("parameter '{key}' must be a row of coefficients")));
     }
     Ok(m.data)
+}
+
+fn matrix_param(it: &mut Interp, b: &Block, key: &str) -> Result<(usize, usize, Vec<f64>), SimError> {
+    let src = b.param(key);
+    let m: Matrix = it.eval_str(src).map_err(|e| err(b, format!("parameter '{key}' = {src}: {e}")))?;
+    Ok((m.rows, m.cols, m.data))
+}
+
+/// The lower breakpoint index and the fraction within that segment, clamped to the ends.
+fn segment(bp: &[f64], v: f64) -> (usize, f64) {
+    let n = bp.len();
+    if v <= bp[0] {
+        return (0, 0.0);
+    }
+    if v >= bp[n - 1] {
+        return (n - 2, 1.0);
+    }
+    let mut i = 0;
+    while i + 1 < n && bp[i + 1] < v {
+        i += 1;
+    }
+    (i, (v - bp[i]) / (bp[i + 1] - bp[i]))
+}
+
+/// Bilinear interpolation of `(x, y)` over a surface `z` stored column-major with `ys.len()` rows.
+fn lookup_2d(xs: &[f64], ys: &[f64], z: &[f64], x: f64, y: f64) -> f64 {
+    let ny = ys.len();
+    let (ix, tx) = segment(xs, x);
+    let (iy, ty) = segment(ys, y);
+    let at = |cx: usize, cy: usize| z[cx * ny + cy];
+    let lo = at(ix, iy) + tx * (at(ix + 1, iy) - at(ix, iy));
+    let hi = at(ix, iy + 1) + tx * (at(ix + 1, iy + 1) - at(ix, iy + 1));
+    lo + ty * (hi - lo)
 }
 
 fn sample_time(it: &mut Interp, b: &Block) -> Result<f64, SimError> {
@@ -388,6 +439,41 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
             (Op::Backlash { half: width / 2.0, initial: scalar_param(it, b, "initial")? }, 0, true)
         }
         Kind::DiscreteDerivative => (Op::DiscreteDerivative { ts: sample_time(it, b)? }, 0, true),
+        Kind::Lookup2D => {
+            let xs = vector_param(it, b, "x")?;
+            let ys = vector_param(it, b, "y")?;
+            let (rows, cols, z) = matrix_param(it, b, "z")?;
+            if xs.len() < 2 || ys.len() < 2 {
+                return Err(err(b, "give at least two points on each axis"));
+            }
+            if xs.windows(2).any(|w| w[1] <= w[0]) || ys.windows(2).any(|w| w[1] <= w[0]) {
+                return Err(err(b, "the axis points must be strictly increasing"));
+            }
+            if rows != ys.len() || cols != xs.len() {
+                return Err(err(b, "the matrix must have one row per y point and one column per x point"));
+            }
+            (Op::Lookup2D { xs, ys, z }, 0, true)
+        }
+        Kind::RandomPulses => {
+            let seed = scalar_param(it, b, "seed")?;
+            (
+                Op::RandomPulses {
+                    low: scalar_param(it, b, "low")?,
+                    high: scalar_param(it, b, "high")?,
+                    ts: sample_time(it, b)?,
+                    seed: seed as i64 as u64,
+                },
+                0,
+                true,
+            )
+        }
+        Kind::VarDelay => {
+            let max = scalar_param(it, b, "max")?;
+            if max < 0.0 {
+                return Err(err(b, "the maximum delay can't be negative"));
+            }
+            (Op::VarDelay { max, initial: scalar_param(it, b, "initial")? }, 0, false)
+        }
         Kind::Scope => (Op::Scope, 0, true),
         Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
         Kind::UnitDelay => (Op::UnitDelay { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
@@ -497,6 +583,7 @@ impl Simulation {
                 Op::DiscreteIntegrator { initial, .. } => *initial,
                 Op::Noise { mean, .. } => *mean,
                 Op::Backlash { initial, .. } => *initial,
+                Op::RandomPulses { low, .. } => *low,
                 _ => 0.0,
             })
             .collect();
@@ -692,6 +779,8 @@ impl Simulation {
                     }
                 }
                 Op::WeightedSum { weights } => weights.iter().enumerate().map(|(i, w)| w * u(i)).sum(),
+                Op::Lookup2D { xs, ys, z } => lookup_2d(xs, ys, z, u(0), u(1)),
+                Op::VarDelay { max, initial } => self.delayed(k, t, u(1).clamp(0.0, *max), *initial),
                 Op::Backlash { half, .. } => {
                     if self.major {
                         let x = u(0);
@@ -712,6 +801,7 @@ impl Simulation {
                 | Op::DiscreteLti { ts, .. }
                 | Op::DiscreteIntegrator { ts, .. }
                 | Op::Noise { ts, .. }
+                | Op::RandomPulses { ts, .. }
                 | Op::DiscreteDerivative { ts } => {
                     let ts = *ts;
                     let hit = self.major && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts;
@@ -723,6 +813,13 @@ impl Simulation {
                             Op::DiscreteLti { sys, .. } => sys.output(&self.dstate[k], uk),
                             Op::DiscreteIntegrator { .. } => self.dstate[k][0],
                             Op::Noise { mean, amplitude, seed, .. } => mean + amplitude * (2.0 * unit_noise(*seed, k, self.next_hit[k]) - 1.0),
+                            Op::RandomPulses { low, high, seed, .. } => {
+                                if unit_noise(*seed, k, self.next_hit[k]) < 0.5 {
+                                    *low
+                                } else {
+                                    *high
+                                }
+                            }
                             Op::DiscreteDerivative { ts } => (uk - self.dstate[k][0]) / ts,
                             _ => 0.0,
                         };
@@ -788,6 +885,7 @@ impl Simulation {
                                 | Op::DiscreteLti { .. }
                                 | Op::DiscreteIntegrator { .. }
                                 | Op::Noise { .. }
+                                | Op::RandomPulses { .. }
                                 | Op::DiscreteDerivative { .. }
                         )
                     }),
@@ -813,6 +911,7 @@ impl Simulation {
                 | Op::DiscreteLti { ts, .. }
                 | Op::DiscreteIntegrator { ts, .. }
                 | Op::Noise { ts, .. }
+                | Op::RandomPulses { ts, .. }
                 | Op::DiscreteDerivative { ts } = self.nodes[k].op
                     && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts
                 {
@@ -850,6 +949,18 @@ impl Simulation {
                             hist.push((t, u));
                             // Keep only what the delay can still reach.
                             let keep_from = t - delay - 2.0 * h;
+                            let cut = hist.partition_point(|(tt, _)| *tt < keep_from);
+                            if cut > 1024 {
+                                hist.drain(..cut - 1);
+                            }
+                        }
+                    }
+                    Op::VarDelay { max, .. } => {
+                        if let Some(u) = u {
+                            let hist = &mut self.history[k];
+                            hist.push((t, u));
+                            // Keep enough history to reach back the largest delay allowed.
+                            let keep_from = t - max - 2.0 * h;
                             let cut = hist.partition_point(|(tt, _)| *tt < keep_from);
                             if cut > 1024 {
                                 hist.drain(..cut - 1);

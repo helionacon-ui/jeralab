@@ -42,6 +42,9 @@ pub enum Kind {
     WeightedSum,
     Backlash,
     DiscreteDerivative,
+    Lookup2D,
+    RandomPulses,
+    VarDelay,
 }
 
 /// Where a block sits in the palette.
@@ -69,7 +72,7 @@ macro_rules! p {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 36] = [
+    pub const ALL: [Kind; 39] = [
         Kind::Constant,
         Kind::Step,
         Kind::Ramp,
@@ -77,6 +80,7 @@ impl Kind {
         Kind::Pulse,
         Kind::Clock,
         Kind::Noise,
+        Kind::RandomPulses,
         Kind::Gain,
         Kind::Sum,
         Kind::Product,
@@ -89,6 +93,7 @@ impl Kind {
         Kind::TransferFn,
         Kind::Pid,
         Kind::Delay,
+        Kind::VarDelay,
         Kind::LtiSystem,
         Kind::Saturation,
         Kind::Abs,
@@ -98,6 +103,7 @@ impl Kind {
         Kind::Relay,
         Kind::RateLimiter,
         Kind::Lookup,
+        Kind::Lookup2D,
         Kind::Switch,
         Kind::Backlash,
         Kind::ZeroOrderHold,
@@ -146,6 +152,9 @@ impl Kind {
             Kind::WeightedSum => "Combinación ponderada",
             Kind::Backlash => "Juego mecánico",
             Kind::DiscreteDerivative => "Derivada discreta",
+            Kind::Lookup2D => "Tabla de consulta 2-D",
+            Kind::RandomPulses => "Generador de pulsos aleatorios",
+            Kind::VarDelay => "Retardo variable",
         }
     }
 
@@ -188,14 +197,17 @@ impl Kind {
             Kind::WeightedSum => "Comb",
             Kind::Backlash => "Juego",
             Kind::DiscreteDerivative => "DerD",
+            Kind::Lookup2D => "Tabla2",
+            Kind::RandomPulses => "Prbs",
+            Kind::VarDelay => "RetVar",
         }
     }
 
     pub fn group(self) -> Group {
         match self {
-            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise => Group::Sources,
+            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise | Kind::RandomPulses => Group::Sources,
             Kind::Gain | Kind::Sum | Kind::Product | Kind::Function | Kind::Bias | Kind::MinMax | Kind::WeightedSum => Group::Math,
-            Kind::Integrator | Kind::Derivative | Kind::TransferFn | Kind::Pid | Kind::Delay | Kind::LtiSystem => Group::Continuous,
+            Kind::Integrator | Kind::Derivative | Kind::TransferFn | Kind::Pid | Kind::Delay | Kind::VarDelay | Kind::LtiSystem => Group::Continuous,
             Kind::ZeroOrderHold | Kind::UnitDelay | Kind::DiscreteTf | Kind::DiscreteIntegrator | Kind::DiscreteDerivative => Group::Discrete,
             Kind::Saturation
             | Kind::Abs
@@ -205,6 +217,7 @@ impl Kind {
             | Kind::Relay
             | Kind::RateLimiter
             | Kind::Lookup
+            | Kind::Lookup2D
             | Kind::Switch
             | Kind::Backlash => Group::Nonlinear,
             Kind::Scope => Group::Sinks,
@@ -270,6 +283,15 @@ impl Kind {
             Kind::WeightedSum => &[p!("weights", "Pesos (uno por entrada)", "[1 1]")],
             Kind::Backlash => &[p!("width", "Ancho del juego", "1"), p!("initial", "Salida inicial", "0")],
             Kind::DiscreteDerivative => &[p!("ts", "Periodo de muestreo (s)", "0.1")],
+            Kind::Lookup2D => &[
+                p!("x", "Puntos en x (crecientes)", "[0 1]"),
+                p!("y", "Puntos en y (crecientes)", "[0 1]"),
+                p!("z", "Matriz de salida (filas = y, columnas = x)", "[0 1; 1 2]"),
+            ],
+            Kind::RandomPulses => {
+                &[p!("low", "Nivel bajo", "0"), p!("high", "Nivel alto", "1"), p!("ts", "Periodo de muestreo (s)", "0.5"), p!("seed", "Semilla", "0")]
+            }
+            Kind::VarDelay => &[p!("max", "Retardo máximo (s)", "1"), p!("initial", "Valor inicial", "0")],
         }
     }
 
@@ -301,10 +323,11 @@ impl Block {
     /// The number of input ports, which for some blocks follows a parameter.
     pub fn inputs(&self) -> usize {
         match self.kind {
-            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise => 0,
+            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise | Kind::RandomPulses => 0,
             Kind::Sum => self.param("signs").chars().filter(|c| *c == '+' || *c == '-').count().clamp(1, 8),
             Kind::Product | Kind::Scope | Kind::MinMax => self.param("inputs").trim().parse::<usize>().unwrap_or(2).clamp(1, 8),
             Kind::Switch => 3,
+            Kind::Lookup2D | Kind::VarDelay => 2,
             Kind::WeightedSum => self
                 .param("weights")
                 .split(|c: char| c.is_whitespace() || c == ',' || c == ';' || c == '[' || c == ']')

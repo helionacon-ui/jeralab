@@ -316,11 +316,11 @@ def build(runner, out_path):
                    P("Tras simular, el tiempo queda en la variable <font name='Mono'>t_sim</font> y cada osciloscopio en una matriz con su nombre.")]]],
                 colWidths=[54 * mm, W - 54 * mm], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (1, 0), (1, 0), 10)])),
           P("Bloques disponibles", h2),
-          P("La biblioteca cubre fuentes (incluido un generador de ruido reproducible), operaciones matemáticas (ganancia, suma, producto, "
-            "sesgo, mínimo/máximo y combinación ponderada), bloques continuos (integrador, derivada, función de transferencia, PID, retardo, "
-            "sistema LTI), bloques discretos (retenedor, retardo unitario, función de transferencia discreta, integrador y derivada discretos) "
-            "y bloques no lineales (saturación, valor absoluto, signo, zona muerta, cuantizador, relé con histéresis, limitador de pendiente, "
-            "tabla de consulta, conmutador y juego mecánico).", small),
+          P("La biblioteca cubre fuentes (incluidos un generador de ruido y uno de pulsos aleatorios, ambos reproducibles), operaciones "
+            "matemáticas (ganancia, suma, producto, sesgo, mínimo/máximo y combinación ponderada), bloques continuos (integrador, derivada, "
+            "función de transferencia, PID, retardo fijo y variable, sistema LTI), bloques discretos (retenedor, retardo unitario, función de "
+            "transferencia discreta, integrador y derivada discretos) y bloques no lineales (saturación, valor absoluto, signo, zona muerta, "
+            "cuantizador, relé con histéresis, limitador de pendiente, tablas de consulta 1-D y 2-D, conmutador y juego mecánico).", small),
           table([["Grupo", "Bloque", "Parámetros"]] + [list(b) for b in BLOCKS], [30 * mm, 58 * mm, W - 88 * mm]),
           P("Modelos de ejemplo (menú «Modelo» o pestaña MODELO de la cinta): <font name='Mono'>primer_orden</font>, <font name='Mono'>lazo_pid</font>, "
             "<font name='Mono'>masa_muelle</font> y <font name='Mono'>control_digital</font>.", small),

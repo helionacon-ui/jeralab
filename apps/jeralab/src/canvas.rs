@@ -726,6 +726,23 @@ impl Canvas {
                 painter.line_segment([c + vec2(-r.width() * 0.3, 0.0), c + vec2(r.width() * 0.3, 0.0)], Stroke::new(1.2, pal.text));
                 painter.text(c + vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, "T·z", f, pal.text);
             }
+            Kind::Lookup2D => {
+                // A 2×2 grid: a surface read on two axes.
+                let g = egui::Rect::from_center_size(c, egui::vec2(36.0 * z, 26.0 * z));
+                painter.rect_stroke(g, 2.0, Stroke::new(1.6, pal.text), egui::StrokeKind::Inside);
+                painter.line_segment([egui::pos2(g.left(), c.y), egui::pos2(g.right(), c.y)], Stroke::new(1.1, pal.text));
+                painter.line_segment([egui::pos2(c.x, g.top()), egui::pos2(c.x, g.bottom())], Stroke::new(1.1, pal.text));
+            }
+            Kind::RandomPulses => {
+                // A two-level square wave with uneven widths.
+                let w = 22.0 * z;
+                let hi = -8.0 * z;
+                let lo = 8.0 * z;
+                let segs = [(-1.0f32, hi), (-0.5, hi), (-0.5, lo), (0.0, lo), (0.0, hi), (0.4, hi), (0.4, lo), (1.0, lo)];
+                let pts: Vec<_> = segs.iter().map(|(fx, yy)| c + vec2(fx * w, *yy)).collect();
+                painter.add(Shape::line(pts, Stroke::new(1.8, pal.text)));
+            }
+            Kind::VarDelay => text("τ(t)", font),
         }
     }
 }

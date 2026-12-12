@@ -1047,3 +1047,75 @@ fn discrete_derivative_measures_the_slope() {
         }
     }
 }
+
+#[test]
+fn lookup_2d_interpolates_a_surface() {
+    // With x,y in [0,1] and z = [0 1; 1 2], the surface is z = x + y.
+    let mut d = Diagram::default();
+    let cx = d.add(Kind::Constant, [0.0, 0.0]);
+    let cy = d.add(Kind::Constant, [0.0, 100.0]);
+    let lut = d.add(Kind::Lookup2D, [150.0, 0.0]);
+    let sc = d.add(Kind::Scope, [280.0, 0.0]);
+    if let Some(b) = d.block_mut(cx) {
+        b.params = vec!["0.2".into()];
+    }
+    if let Some(b) = d.block_mut(cy) {
+        b.params = vec!["0.5".into()];
+    }
+    if let Some(b) = d.block_mut(lut) {
+        b.params = vec!["[0 1]".into(), "[0 1]".into(), "[0 1; 1 2]".into()];
+    }
+    d.connect(Port { block: cx, port: 0 }, Port { block: lut, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: cy, port: 0 }, Port { block: lut, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: lut, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    let (_t, y) = first_scope(&d);
+    assert!(y.iter().all(|v| (*v - 0.7).abs() < 1e-9), "bilinear: 0.2 + 0.5 = 0.7");
+}
+
+fn pulses_run(seed: &str) -> Vec<f64> {
+    let mut d = Diagram::default();
+    let p = d.add(Kind::RandomPulses, [0.0, 0.0]);
+    let sc = d.add(Kind::Scope, [150.0, 0.0]);
+    if let Some(b) = d.block_mut(p) {
+        b.params = vec!["-1".into(), "1".into(), "0.5".into(), seed.into()];
+    }
+    d.connect(Port { block: p, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    first_scope(&d).1
+}
+
+#[test]
+fn random_pulses_are_binary_reproducible_and_sampled() {
+    let a = pulses_run("5");
+    assert_eq!(a, pulses_run("5"), "the same seed gives the same sequence");
+    assert!(a.iter().all(|v| *v == -1.0 || *v == 1.0), "only the two levels appear");
+    assert!(a.contains(&-1.0) && a.contains(&1.0), "both levels are used");
+    let equal = a.windows(2).filter(|w| w[0] == w[1]).count();
+    assert!(equal > a.len() / 2, "the level holds between samples");
+}
+
+#[test]
+fn variable_delay_shifts_by_the_control() {
+    // A unit-slope ramp delayed by a constant 1 s: the output trails the input by 1.
+    let mut d = Diagram::default();
+    let r = d.add(Kind::Ramp, [0.0, 0.0]);
+    let ctrl = d.add(Kind::Constant, [0.0, 100.0]);
+    let vd = d.add(Kind::VarDelay, [150.0, 0.0]);
+    let sc = d.add(Kind::Scope, [280.0, 0.0]);
+    if let Some(b) = d.block_mut(ctrl) {
+        b.params = vec!["1".into()];
+    }
+    if let Some(b) = d.block_mut(vd) {
+        b.params = vec!["2".into(), "0".into()];
+    }
+    d.connect(Port { block: r, port: 0 }, Port { block: vd, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: ctrl, port: 0 }, Port { block: vd, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: vd, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = first_scope(&d);
+    for (ti, yi) in t.iter().zip(&y) {
+        if *ti >= 2.0 {
+            assert!((yi - (ti - 1.0)).abs() < 0.02, "delayed ramp trails by 1 s (at t = {ti}, got {yi})");
+        } else if *ti < 0.5 {
+            assert!(yi.abs() < 1e-9, "before the delay fills, it holds the initial value");
+        }
+    }
+}
