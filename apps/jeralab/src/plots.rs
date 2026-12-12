@@ -217,8 +217,20 @@ impl App {
             if icons::wide(ui, Icon::Save, "Guardar PNG", false).on_hover_text("Guarda la figura como imagen en «exportados»").clicked() {
                 self.save_plot_png = Some(id);
             }
-            ui.label(RichText::new("Toca la gráfica para leer valores").small().color(pal.text_dim));
+            ui.separator();
+            // Mode: pan, box-zoom or data cursor (like the MATLAB figure toolbar).
+            let cur = self.plot_mode.get(&id).copied().unwrap_or_default();
+            if ui.selectable_label(cur == plot::PlotMode::Pan, "✋ Mover").on_hover_text("Arrastra para desplazar").clicked() {
+                self.plot_mode.insert(id, plot::PlotMode::Pan);
+            }
+            if ui.selectable_label(cur == plot::PlotMode::Zoom, "🔍 Zoom").on_hover_text("Arrastra una caja para acercar").clicked() {
+                self.plot_mode.insert(id, plot::PlotMode::Zoom);
+            }
+            if ui.selectable_label(cur == plot::PlotMode::Cursor, "⌖ Cursor").on_hover_text("Toca un punto para fijar su valor").clicked() {
+                self.plot_mode.insert(id, plot::PlotMode::Cursor);
+            }
         });
+        let mode = self.plot_mode.get(&id).copied().unwrap_or_default();
         let mut height = height - 34.0;
         if self.settings_shown == Some(id) {
             let before = ui.cursor().top();
@@ -283,10 +295,10 @@ impl App {
             egui::ScrollArea::vertical()
                 .id_salt(("fig", id))
                 .auto_shrink([false, false])
-                .show(ui, |ui| ui.scope(|ui| plot::figure(ui, chart_id, &fig, h)).response.rect)
+                .show(ui, |ui| ui.scope(|ui| plot::figure(ui, chart_id, &fig, h, mode)).response.rect)
                 .inner
         } else {
-            ui.scope(|ui| plot::figure(ui, chart_id, &fig, h)).response.rect
+            ui.scope(|ui| plot::figure(ui, chart_id, &fig, h, mode)).response.rect
         };
         if self.save_plot_png == Some(id) {
             self.save_plot_png = None;

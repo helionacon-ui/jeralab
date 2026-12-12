@@ -248,7 +248,13 @@ impl App {
     fn library(&mut self, ui: &mut egui::Ui, wide: bool) {
         let pal = theme::palette(false);
         // Search box: filters every group at once.
-        ui.add(egui::TextEdit::singleline(&mut self.library_query).hint_text("Buscar bloque…").desired_width(f32::INFINITY));
+        // A stable id keeps focus (and the soft keyboard) when the panel relayouts as the keyboard opens.
+        ui.add(
+            egui::TextEdit::singleline(&mut self.library_query)
+                .id(egui::Id::unique("library_search"))
+                .hint_text("Buscar bloque…")
+                .desired_width(f32::INFINITY),
+        );
         ui.add_space(4.0);
         let query = fold(self.library_query.trim());
         if query.is_empty() {
@@ -343,7 +349,7 @@ impl App {
                         Some(Ok((ax, what))) => {
                             ui.separator();
                             ui.label(RichText::new(*what).strong());
-                            plot::chart(ui, Id::unique(("preview", id, &key)), 190.0, ax);
+                            plot::chart(ui, Id::unique(("preview", id, &key)), 190.0, ax, plot::PlotMode::Pan);
                             if let Some(s) = ax.series.first() {
                                 values_table(ui, s);
                             }

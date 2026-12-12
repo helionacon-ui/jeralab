@@ -8,11 +8,27 @@ use jeralab_engine::mlang::{Axes, Figure, LineStyle};
 
 use crate::theme;
 
+/// What a drag or tap does on a chart, chosen from the figure toolbar (MATLAB-style).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlotMode {
+    /// Drag to pan (the default).
+    #[default]
+    Pan,
+    /// Drag a rectangle to zoom into it.
+    Zoom,
+    /// Tap to pin a data tip on the nearest point.
+    Cursor,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct ViewState {
     /// Visible ranges (in axis units: log10 on a log axis); None = fit to the data.
     x: Option<(f64, f64)>,
     y: Option<(f64, f64)>,
+    /// Screen-pixel start of a box-zoom drag, while it is in progress.
+    box_start: Option<(f32, f32)>,
+    /// A pinned data cursor's x (axis units); the tip tracks the nearest point there.
+    pin: Option<f64>,
 }
 
 /// Round tick positions covering `lo..hi`, about `n` of them.
@@ -146,7 +162,7 @@ fn marker(painter: &egui::Painter, p: Pos2, m: char, color: Color32) {
 }
 
 /// Draws one set of axes in a space `height` tall. `id` keeps its pan and zoom between frames.
-pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes) {
+pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes, mode: PlotMode) {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
     let dark = ui.visuals().dark_mode;
@@ -193,14 +209,45 @@ pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes) {
         let fy = ((area.bottom() - p.y) / area.height()) as f64;
         (xr.0 + fx * (xr.1 - xr.0), yr.0 + fy * (yr.1 - yr.0))
     };
-    if resp.dragged() {
-        let d = resp.drag_delta();
-        let dx = -(d.x / area.width()) as f64 * (xr.1 - xr.0);
-        let dy = (d.y / area.height()) as f64 * (yr.1 - yr.0);
-        xr = (xr.0 + dx, xr.1 + dx);
-        yr = (yr.0 + dy, yr.1 + dy);
-        state.x = Some(xr);
-        state.y = Some(yr);
+    match mode {
+        PlotMode::Pan => {
+            if resp.dragged() {
+                let d = resp.drag_delta();
+                let dx = -(d.x / area.width()) as f64 * (xr.1 - xr.0);
+                let dy = (d.y / area.height()) as f64 * (yr.1 - yr.0);
+                xr = (xr.0 + dx, xr.1 + dx);
+                yr = (yr.0 + dy, yr.1 + dy);
+                state.x = Some(xr);
+                state.y = Some(yr);
+            }
+        }
+        PlotMode::Zoom => {
+            if resp.drag_started() {
+                state.box_start = resp.interact_pointer_pos().map(|p| (p.x, p.y));
+            }
+            if resp.drag_stopped() {
+                if let (Some((x0, y0)), Some(p1)) = (state.box_start, resp.interact_pointer_pos())
+                    && (x0 - p1.x).abs() > 8.0
+                    && (y0 - p1.y).abs() > 8.0
+                {
+                    let (ax0, ay0) = to_data(pos2(x0, y0), xr, yr);
+                    let (ax1, ay1) = to_data(p1, xr, yr);
+                    xr = (ax0.min(ax1), ax0.max(ax1));
+                    yr = (ay0.min(ay1), ay0.max(ay1));
+                    state.x = Some(xr);
+                    state.y = Some(yr);
+                }
+                state.box_start = None;
+            }
+        }
+        PlotMode::Cursor => {
+            if resp.clicked()
+                && let Some(p) = resp.interact_pointer_pos()
+                && area.contains(p)
+            {
+                state.pin = Some(to_data(p, xr, yr).0);
+            }
+        }
     }
     if resp.hovered() || resp.dragged() {
         let zoom = ui.input(|i| i.zoom_delta()) as f64;
@@ -398,11 +445,52 @@ pub fn chart(ui: &mut egui::Ui, id: egui::Id, height: f32, axes: &Axes) {
             painter.galley(bx.min + Vec2::splat(5.0), galley, pal.text);
         }
     }
+
+    // The box-zoom rubber band while dragging.
+    if mode == PlotMode::Zoom
+        && resp.dragged()
+        && let (Some((x0, y0)), Some(p1)) = (state.box_start, resp.interact_pointer_pos())
+    {
+        let r = Rect::from_two_pos(pos2(x0, y0), p1).intersect(area);
+        clip.rect_filled(r, 0.0, pal.accent.gamma_multiply(0.12));
+        clip.rect_stroke(r, 0.0, Stroke::new(1.0, pal.accent), egui::StrokeKind::Inside);
+    }
+
+    // A pinned data cursor: the nearest point to the pinned x, kept between frames.
+    if let Some(px) = state.pin {
+        let mut best: Option<(f64, f64, f64, Color32)> = None;
+        let mut k = 0;
+        for s in &axes.series {
+            if s.guide {
+                continue;
+            }
+            let color = color_for(s, k, dark);
+            k += 1;
+            for (&x, &y) in s.x.iter().zip(&s.y) {
+                let d = (x - px).abs();
+                if d.is_finite() && best.is_none_or(|b| d < b.0) {
+                    best = Some((d, x, y, color));
+                }
+            }
+        }
+        if let Some((_, x, y, color)) = best {
+            let at = pos2(sx(x), sy(y));
+            clip.circle_filled(at, 3.5, color);
+            clip.circle_stroke(at, 6.0, Stroke::new(2.0, color));
+            let txt = format!("x = {}   y = {}", label(x), label(y));
+            let galley = painter.layout_no_wrap(txt, small.clone(), pal.text);
+            let anchor = pos2((at.x + 8.0).min(area.right() - galley.size().x - 10.0), (at.y - galley.size().y - 12.0).max(area.top() + 4.0));
+            let bx = Rect::from_min_size(anchor, galley.size() + Vec2::splat(8.0));
+            painter.rect_filled(bx, 5.0, pal.plot_bg.gamma_multiply(0.95));
+            painter.rect_stroke(bx, 5.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
+            painter.galley(bx.min + Vec2::splat(4.0), galley, pal.text);
+        }
+    }
 }
 
 /// A whole figure: its axes in their grid (`subplot`). On a narrow screen the grid's columns are
 /// stacked so each chart keeps a readable width.
-pub fn figure(ui: &mut egui::Ui, id: egui::Id, fig: &Figure, height: f32) {
+pub fn figure(ui: &mut egui::Ui, id: egui::Id, fig: &Figure, height: f32, mode: PlotMode) {
     let pal = theme::palette(ui.visuals().dark_mode);
     if !fig.title.is_empty() {
         ui.vertical_centered(|ui| ui.label(egui::RichText::new(&fig.title).strong().color(pal.text)));
@@ -416,7 +504,7 @@ pub fn figure(ui: &mut egui::Ui, id: egui::Id, fig: &Figure, height: f32) {
     order.sort_by_key(|(p, _)| *p);
     if stacked {
         for (p, ax) in order {
-            chart(ui, id.with(p), each_h, ax);
+            chart(ui, id.with(p), each_h, ax, mode);
             ui.add_space(6.0);
         }
         return;
@@ -427,7 +515,7 @@ pub fn figure(ui: &mut egui::Ui, id: egui::Id, fig: &Figure, height: f32) {
             for col in 0..cols {
                 let pos = r * cols + col;
                 ui.allocate_ui(vec2(w, each_h), |ui| match fig.axes.iter().find(|(p, _)| *p == pos) {
-                    Some((_, ax)) => chart(ui, id.with(pos), each_h, ax),
+                    Some((_, ax)) => chart(ui, id.with(pos), each_h, ax, mode),
                     None => {
                         ui.allocate_space(vec2(w, each_h));
                     }

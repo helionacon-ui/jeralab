@@ -248,6 +248,7 @@ pub struct App {
     // Figures and scopes.
     pub(crate) open_plots: Vec<PlotId>,
     pub(crate) plot_settings: HashMap<PlotId, PlotSettings>,
+    pub(crate) plot_mode: HashMap<PlotId, crate::plot::PlotMode>,
     pub(crate) active_plot: Option<PlotId>,
     pub(crate) settings_shown: Option<PlotId>,
     fig_marks: Vec<u64>,
@@ -332,6 +333,7 @@ impl App {
             preview: None,
             open_plots: Vec::new(),
             plot_settings: HashMap::new(),
+            plot_mode: HashMap::new(),
             active_plot: None,
             settings_shown: None,
             fig_marks: Vec::new(),
@@ -1274,7 +1276,12 @@ impl App {
                     let pal = theme::palette(false);
                     ui.heading("Añadir bloque");
                     let mut q = query.clone();
-                    let r = ui.add(egui::TextEdit::singleline(&mut q).hint_text("Escribe un nombre y pulsa Intro…").desired_width(f32::INFINITY));
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut q)
+                            .id(egui::Id::unique("quick_insert"))
+                            .hint_text("Escribe un nombre y pulsa Intro…")
+                            .desired_width(f32::INFINITY),
+                    );
                     r.request_focus();
                     let folded = model::fold(q.trim());
                     let matches: Vec<diagram::Kind> =
