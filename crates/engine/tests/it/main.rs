@@ -1185,3 +1185,50 @@ fn logic_gate_computes_booleans() {
     assert_eq!(logic_out("not", &["1"]), 0.0);
     assert_eq!(logic_out("xor", &["1", "1"]), 0.0);
 }
+
+#[test]
+fn chirp_raises_its_frequency() {
+    // A sweep from 1 to 10 rad/s over 10 s: more oscillations late than early.
+    let mut d = Diagram::default();
+    let ch = d.add(Kind::Chirp, [0.0, 0.0]);
+    let sc = d.add(Kind::Scope, [150.0, 0.0]);
+    if let Some(b) = d.block_mut(ch) {
+        b.params = vec!["1".into(), "1".into(), "10".into(), "10".into()];
+    }
+    d.connect(Port { block: ch, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = first_scope(&d);
+    assert!(y.iter().all(|v| v.abs() <= 1.0 + 1e-9), "stays within the amplitude");
+    let crossings = |lo: usize, hi: usize| (lo + 1..hi).filter(|&i| y[i - 1].signum() != y[i].signum()).count();
+    let mid = t.len() / 2;
+    assert!(crossings(mid, t.len()) > crossings(0, mid), "the second half oscillates faster than the first");
+}
+
+#[test]
+fn ema_smooths_toward_a_constant() {
+    // Low-pass of a step: rises smoothly to 1 without overshoot.
+    let (_t, y) = through(Kind::Ema, &["0.2", "0.1"], Kind::Constant, &["1"]);
+    assert!(y.iter().all(|v| (0.0..=1.0 + 1e-9).contains(v)), "stays between 0 and the input");
+    assert!(y.windows(2).all(|w| w[1] >= w[0] - 1e-9), "approaches the input monotonically");
+    assert!(*y.last().unwrap_or_else(|| panic!("empty")) > 0.99, "settles close to the input");
+}
+
+#[test]
+fn triggered_hold_captures_on_rising_edge() {
+    // A ramp sampled whenever a pulse (period 2 s) rises: a staircase of the ramp at 0, 2, 4…
+    let mut d = Diagram::default();
+    let r = d.add(Kind::Ramp, [0.0, 0.0]);
+    let trig = d.add(Kind::Pulse, [0.0, 100.0]);
+    let sh = d.add(Kind::TrigHold, [150.0, 0.0]);
+    let sc = d.add(Kind::Scope, [280.0, 0.0]);
+    if let Some(b) = d.block_mut(trig) {
+        b.params = vec!["1".into(), "2".into(), "50".into()];
+    }
+    d.connect(Port { block: r, port: 0 }, Port { block: sh, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: trig, port: 0 }, Port { block: sh, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: sh, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = first_scope(&d);
+    assert!(y.windows(2).all(|w| w[1] >= w[0] - 1e-9), "captures of a rising ramp never decrease");
+    assert!((at(&t, &y, 1.0) - 0.0).abs() < 0.02, "at t=1 it still holds the capture from t=0");
+    assert!((at(&t, &y, 3.0) - 2.0).abs() < 0.02, "at t=3 it holds the value captured at t=2");
+    assert!((at(&t, &y, 5.0) - 4.0).abs() < 0.02, "at t=5 it holds the value captured at t=4");
+}

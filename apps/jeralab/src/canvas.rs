@@ -761,6 +761,46 @@ impl Canvas {
                 text(&format!("a {sym} b"), &FontId::proportional(14.0 * z));
             }
             Kind::LogicOp => text(&b.param("op").trim().to_uppercase(), &FontId::proportional(15.0 * z)),
+            Kind::Chirp => {
+                // A sine whose wavelength shrinks to the right.
+                let w = 22.0 * z;
+                let h = 10.0 * z;
+                let pts: Vec<_> = (0..=40)
+                    .map(|i| {
+                        let fx = i as f32 / 40.0;
+                        c + vec2(-w + fx * 2.0 * w, -h * (3.0 * fx + 20.0 * fx * fx).sin())
+                    })
+                    .collect();
+                painter.add(Shape::line(pts, Stroke::new(1.6, pal.text)));
+            }
+            Kind::Ema => {
+                // A smooth output over a faint jagged input.
+                let w = 22.0 * z;
+                let h = 10.0 * z;
+                let jag = [0.2f32, -0.6, 0.5, -0.3, 0.7, -0.4, 0.3];
+                let step = 2.0 * w / (jag.len() as f32 - 1.0);
+                let jpts: Vec<_> = jag.iter().enumerate().map(|(i, yy)| c + vec2(-w + i as f32 * step, yy * h)).collect();
+                painter.add(Shape::line(jpts, Stroke::new(1.0, pal.text_dim)));
+                let spts: Vec<_> = (0..=30).map(|i| i as f32 / 30.0).map(|fx| c + vec2(-w + fx * 2.0 * w, -h * 0.4 * (fx * 6.0).sin())).collect();
+                painter.add(Shape::line(spts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::TrigHold => {
+                // A held staircase with small trigger marks at the steps.
+                let w = 22.0 * z;
+                let h = 10.0 * z;
+                let levels = [0.5f32, -0.2, 0.6, -0.5];
+                let seg = 2.0 * w / levels.len() as f32;
+                let mut pts = Vec::new();
+                for (i, lv) in levels.iter().enumerate() {
+                    pts.push(c + vec2(-w + i as f32 * seg, -lv * h));
+                    pts.push(c + vec2(-w + (i + 1) as f32 * seg, -lv * h));
+                }
+                painter.add(Shape::line(pts, Stroke::new(1.8, pal.text)));
+                for i in 1..levels.len() {
+                    let x = -w + i as f32 * seg;
+                    painter.line_segment([c + vec2(x, h * 0.95), c + vec2(x, h * 0.5)], Stroke::new(1.0, pal.accent));
+                }
+            }
         }
     }
 }

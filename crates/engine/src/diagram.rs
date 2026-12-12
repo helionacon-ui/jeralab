@@ -48,6 +48,9 @@ pub enum Kind {
     LimitedIntegrator,
     Comparator,
     LogicOp,
+    Chirp,
+    Ema,
+    TrigHold,
 }
 
 /// Where a block sits in the palette.
@@ -75,7 +78,7 @@ macro_rules! p {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 42] = [
+    pub const ALL: [Kind; 45] = [
         Kind::Constant,
         Kind::Step,
         Kind::Ramp,
@@ -84,6 +87,7 @@ impl Kind {
         Kind::Clock,
         Kind::Noise,
         Kind::RandomPulses,
+        Kind::Chirp,
         Kind::Gain,
         Kind::Sum,
         Kind::Product,
@@ -117,6 +121,8 @@ impl Kind {
         Kind::DiscreteTf,
         Kind::DiscreteIntegrator,
         Kind::DiscreteDerivative,
+        Kind::Ema,
+        Kind::TrigHold,
         Kind::Scope,
     ];
 
@@ -164,6 +170,9 @@ impl Kind {
             Kind::LimitedIntegrator => "Integrador con límites",
             Kind::Comparator => "Comparador",
             Kind::LogicOp => "Operador lógico",
+            Kind::Chirp => "Barrido de frecuencia",
+            Kind::Ema => "Filtro exponencial",
+            Kind::TrigHold => "Muestreo con disparo",
         }
     }
 
@@ -212,12 +221,17 @@ impl Kind {
             Kind::LimitedIntegrator => "IntLim",
             Kind::Comparator => "Comp",
             Kind::LogicOp => "Logica",
+            Kind::Chirp => "Barrido",
+            Kind::Ema => "FiltExp",
+            Kind::TrigHold => "Disparo",
         }
     }
 
     pub fn group(self) -> Group {
         match self {
-            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise | Kind::RandomPulses => Group::Sources,
+            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise | Kind::RandomPulses | Kind::Chirp => {
+                Group::Sources
+            }
             Kind::Gain | Kind::Sum | Kind::Product | Kind::Function | Kind::Bias | Kind::MinMax | Kind::WeightedSum => Group::Math,
             Kind::Integrator
             | Kind::LimitedIntegrator
@@ -227,7 +241,13 @@ impl Kind {
             | Kind::Delay
             | Kind::VarDelay
             | Kind::LtiSystem => Group::Continuous,
-            Kind::ZeroOrderHold | Kind::UnitDelay | Kind::DiscreteTf | Kind::DiscreteIntegrator | Kind::DiscreteDerivative => Group::Discrete,
+            Kind::ZeroOrderHold
+            | Kind::UnitDelay
+            | Kind::DiscreteTf
+            | Kind::DiscreteIntegrator
+            | Kind::DiscreteDerivative
+            | Kind::Ema
+            | Kind::TrigHold => Group::Discrete,
             Kind::Saturation
             | Kind::Abs
             | Kind::Sign
@@ -318,6 +338,14 @@ impl Kind {
             }
             Kind::Comparator => &[p!("op", "Relación (>, >=, <, <=, ==, !=)", ">")],
             Kind::LogicOp => &[p!("op", "Operación (and, or, not, xor, nand, nor)", "and"), p!("inputs", "Entradas", "2")],
+            Kind::Chirp => &[
+                p!("amplitude", "Amplitud", "1"),
+                p!("f0", "Frecuencia inicial (rad/s)", "1"),
+                p!("f1", "Frecuencia final (rad/s)", "10"),
+                p!("dur", "Duración del barrido (s)", "10"),
+            ],
+            Kind::Ema => &[p!("alpha", "Factor de suavizado (0..1)", "0.2"), p!("ts", "Periodo de muestreo (s)", "0.1")],
+            Kind::TrigHold => &[p!("initial", "Valor inicial", "0")],
         }
     }
 
@@ -349,11 +377,11 @@ impl Block {
     /// The number of input ports, which for some blocks follows a parameter.
     pub fn inputs(&self) -> usize {
         match self.kind {
-            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise | Kind::RandomPulses => 0,
+            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise | Kind::RandomPulses | Kind::Chirp => 0,
             Kind::Sum => self.param("signs").chars().filter(|c| *c == '+' || *c == '-').count().clamp(1, 8),
             Kind::Product | Kind::Scope | Kind::MinMax | Kind::LogicOp => self.param("inputs").trim().parse::<usize>().unwrap_or(2).clamp(1, 8),
             Kind::Switch => 3,
-            Kind::Lookup2D | Kind::VarDelay | Kind::Comparator => 2,
+            Kind::Lookup2D | Kind::VarDelay | Kind::Comparator | Kind::TrigHold => 2,
             Kind::WeightedSum => self
                 .param("weights")
                 .split(|c: char| c.is_whitespace() || c == ',' || c == ';' || c == '[' || c == ']')

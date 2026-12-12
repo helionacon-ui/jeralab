@@ -69,6 +69,7 @@ fn preview_kind(kind: Kind) -> Option<&'static str> {
                 | Kind::VarDelay
                 | Kind::Comparator
                 | Kind::LogicOp
+                | Kind::TrigHold
         ) =>
         {
             None

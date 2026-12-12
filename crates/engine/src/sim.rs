@@ -199,6 +199,22 @@ enum Op {
     LogicGate {
         op: Logic,
     },
+    /// Sine whose angular frequency sweeps linearly from `f0` to `f1` over `dur`, then holds `f1`.
+    Chirp {
+        amp: f64,
+        f0: f64,
+        f1: f64,
+        dur: f64,
+    },
+    /// First-order discrete low-pass `y = alpha*u + (1-alpha)*y_prev`, sampled every `ts`.
+    Ema {
+        alpha: f64,
+        ts: f64,
+    },
+    /// Holds the first input, re-sampling it whenever the second input rises through zero.
+    TrigHold {
+        initial: f64,
+    },
     Scope,
     /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
     Zoh {
@@ -543,6 +559,21 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
             };
             (Op::LogicGate { op }, 0, true)
         }
+        Kind::Chirp => {
+            let dur = scalar_param(it, b, "dur")?;
+            if dur <= 0.0 {
+                return Err(err(b, "the sweep duration must be positive"));
+            }
+            (Op::Chirp { amp: scalar_param(it, b, "amplitude")?, f0: scalar_param(it, b, "f0")?, f1: scalar_param(it, b, "f1")?, dur }, 0, true)
+        }
+        Kind::Ema => {
+            let alpha = scalar_param(it, b, "alpha")?;
+            if !(0.0..=1.0).contains(&alpha) {
+                return Err(err(b, "the smoothing factor must be between 0 and 1"));
+            }
+            (Op::Ema { alpha, ts: sample_time(it, b)? }, 0, true)
+        }
+        Kind::TrigHold => (Op::TrigHold { initial: scalar_param(it, b, "initial")? }, 0, true),
         Kind::Scope => (Op::Scope, 0, true),
         Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
         Kind::UnitDelay => (Op::UnitDelay { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
@@ -640,6 +671,7 @@ impl Simulation {
                 Op::UnitDelay { initial, .. } => vec![*initial],
                 Op::DiscreteIntegrator { initial, .. } => vec![*initial],
                 Op::DiscreteDerivative { .. } => vec![0.0],
+                Op::TrigHold { .. } => vec![0.0],
                 _ => Vec::new(),
             })
             .collect();
@@ -653,6 +685,7 @@ impl Simulation {
                 Op::Noise { mean, .. } => *mean,
                 Op::Backlash { initial, .. } => *initial,
                 Op::RandomPulses { low, .. } => *low,
+                Op::TrigHold { initial } => *initial,
                 _ => 0.0,
             })
             .collect();
@@ -853,6 +886,20 @@ impl Simulation {
                 Op::WeightedSum { weights } => weights.iter().enumerate().map(|(i, w)| w * u(i)).sum(),
                 Op::Lookup2D { xs, ys, z } => lookup_2d(xs, ys, z, u(0), u(1)),
                 Op::VarDelay { max, initial } => self.delayed(k, t, u(1).clamp(0.0, *max), *initial),
+                Op::Chirp { amp, f0, f1, dur } => {
+                    let phase = if t <= *dur { f0 * t + (f1 - f0) / (2.0 * dur) * t * t } else { dur * (f0 + f1) / 2.0 + f1 * (t - dur) };
+                    amp * phase.sin()
+                }
+                Op::TrigHold { .. } => {
+                    if self.major {
+                        let trig = u(1);
+                        if self.dstate[k][0] <= 0.0 && trig > 0.0 {
+                            self.held[k] = u(0);
+                        }
+                        self.dstate[k][0] = trig;
+                    }
+                    self.held[k]
+                }
                 Op::LimitedIntegrator { lo, hi, .. } => x0[0].clamp(*lo, *hi),
                 Op::Comparator { rel } => {
                     let (a, b) = (u(0), u(1));
@@ -900,6 +947,7 @@ impl Simulation {
                 | Op::DiscreteIntegrator { ts, .. }
                 | Op::Noise { ts, .. }
                 | Op::RandomPulses { ts, .. }
+                | Op::Ema { ts, .. }
                 | Op::DiscreteDerivative { ts } => {
                     let ts = *ts;
                     let hit = self.major && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts;
@@ -918,6 +966,7 @@ impl Simulation {
                                     *high
                                 }
                             }
+                            Op::Ema { alpha, .. } => alpha * uk + (1.0 - alpha) * self.held[k],
                             Op::DiscreteDerivative { ts } => (uk - self.dstate[k][0]) / ts,
                             _ => 0.0,
                         };
@@ -989,6 +1038,8 @@ impl Simulation {
                                 | Op::DiscreteIntegrator { .. }
                                 | Op::Noise { .. }
                                 | Op::RandomPulses { .. }
+                                | Op::Ema { .. }
+                                | Op::TrigHold { .. }
                                 | Op::DiscreteDerivative { .. }
                         )
                     }),
@@ -1015,6 +1066,7 @@ impl Simulation {
                 | Op::DiscreteIntegrator { ts, .. }
                 | Op::Noise { ts, .. }
                 | Op::RandomPulses { ts, .. }
+                | Op::Ema { ts, .. }
                 | Op::DiscreteDerivative { ts } = self.nodes[k].op
                     && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts
                 {
