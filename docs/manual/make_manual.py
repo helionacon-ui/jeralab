@@ -297,7 +297,7 @@ def build(runner, out_path):
           picture("osciloscopio.png", W), Spacer(1, 5),
           table([["Quiero…", "Cómo"],
                  ["Buscar un bloque", "Escribir en «Buscar bloque…» de la biblioteca: filtra por nombre y por grupo (p. ej. «ruido», «discreto», «relé»)."],
-                 ["Añadir un bloque", "Tocarlo en la biblioteca."],
+                 ["Añadir un bloque", "Tocarlo en la biblioteca, o «Añadir bloque» (Ctrl+K): escribe el nombre y pulsa Intro para añadir el primero."],
                  ["Moverlo", "Arrastrarlo. Arrastrar el fondo desplaza el lienzo; pellizcar amplía. «Encajar» lo centra todo."],
                  ["Unir dos bloques", "Arrastrar desde la salida de uno hasta la entrada de otro, o tocar la salida y después el bloque destino. Una entrada sin conectar se ve en rojo."],
                  ["Cambiar parámetros", "Tocar el bloque: se abre «Parámetros del bloque» con su nombre, sus parámetros y una vista previa."],

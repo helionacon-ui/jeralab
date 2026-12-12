@@ -28,7 +28,7 @@ pub(crate) struct Preview {
 
 /// What the preview of a kind shows, or None if it has none.
 /// Lowercases and strips Spanish accents, so a search matches regardless of accents or case.
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .map(|c| match c {
@@ -49,7 +49,7 @@ fn group_title(g: Group) -> &'static str {
 }
 
 /// Whether a block matches a search query (already folded): by its name or its group.
-fn matches_query(kind: Kind, folded_query: &str) -> bool {
+pub(crate) fn matches_query(kind: Kind, folded_query: &str) -> bool {
     fold(kind.title()).contains(folded_query) || fold(group_title(kind.group())).contains(folded_query)
 }
 
@@ -235,7 +235,7 @@ impl App {
     }
 
     /// Adds a block from the library to the canvas and selects it.
-    fn add_from_library(&mut self, kind: Kind, wide: bool) {
+    pub(crate) fn add_from_library(&mut self, kind: Kind, wide: bool) {
         let pos = self.canvas.spot_for_new(self.canvas_rect);
         let id = self.diagram.add(kind, pos);
         self.selected = Some(id);

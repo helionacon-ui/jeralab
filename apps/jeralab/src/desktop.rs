@@ -360,6 +360,10 @@ impl App {
             if redo.clicked() {
                 self.redo_model();
             }
+            if big(ui, Icon::Blocks, "Añadir\nbloque").on_hover_text("Buscar y añadir un bloque (Ctrl+K)").clicked() {
+                self.top_tab = TopTab::Model;
+                self.dialog = Some(Dialog::QuickInsert { query: String::new() });
+            }
         });
         group(ui, "ARCHIVO", |ui| {
             if big(ui, Icon::NewModel, "Nuevo\nmodelo").clicked() {

@@ -142,6 +142,10 @@ pub(crate) enum Dialog {
     Settings,
     /// The signal inspector: a table of every block's output after a simulation.
     Inspector,
+    /// Quick insert: type to filter, Enter adds the top block to the canvas.
+    QuickInsert {
+        query: String,
+    },
     /// The full command reference, inside the app: the current search text.
     Reference {
         query: String,
@@ -1266,6 +1270,45 @@ impl App {
                         }
                     });
                 }
+                Dialog::QuickInsert { query } => {
+                    let pal = theme::palette(false);
+                    ui.heading("Añadir bloque");
+                    let mut q = query.clone();
+                    let r = ui.add(egui::TextEdit::singleline(&mut q).hint_text("Escribe un nombre y pulsa Intro…").desired_width(f32::INFINITY));
+                    r.request_focus();
+                    let folded = model::fold(q.trim());
+                    let matches: Vec<diagram::Kind> =
+                        diagram::Kind::ALL.into_iter().filter(|k| folded.is_empty() || model::matches_query(*k, &folded)).take(8).collect();
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let mut chosen = None;
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, false]).show(ui, |ui| {
+                        for (i, k) in matches.iter().enumerate() {
+                            let label = egui::RichText::new(k.title()).color(if i == 0 { pal.accent } else { pal.text });
+                            if ui.selectable_label(i == 0, label).clicked() {
+                                chosen = Some(*k);
+                            }
+                        }
+                        if matches.is_empty() {
+                            ui.label(egui::RichText::new("Sin resultados.").small().color(pal.text_dim));
+                        }
+                    });
+                    if enter {
+                        chosen = chosen.or_else(|| matches.first().copied());
+                    }
+                    if let Some(k) = chosen {
+                        self.add_from_library(k, true);
+                        keep = false;
+                    } else {
+                        next = Some(Dialog::QuickInsert { query: q });
+                    }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Cerrar").clicked() {
+                            keep = false;
+                        }
+                    });
+                }
             }
         });
         if swap {
@@ -1428,6 +1471,14 @@ impl eframe::App for App {
             } else if redo {
                 self.redo_model();
             }
+        }
+        // Ctrl+K opens quick insert from the model editor.
+        if (self.page == Page::Model || self.top_tab == TopTab::Model)
+            && self.dialog.is_none()
+            && !ctx.egui_wants_keyboard_input()
+            && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K))
+        {
+            self.dialog = Some(Dialog::QuickInsert { query: String::new() });
         }
         if let Some(done) = self.png_out.lock().ok().and_then(|mut g| g.take()) {
             match done {
