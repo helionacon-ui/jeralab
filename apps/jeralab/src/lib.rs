@@ -391,8 +391,16 @@ impl App {
     #[cfg(target_os = "android")]
     fn run_startup_env(&mut self) {}
 
-    /// Writes the bundled manual PDF to the files folder so the user can open it.
+    /// Hands the bundled manual PDF to the user: a browser download on the web, or a file in the
+    /// app's folder on Android and the desktop.
     pub(crate) fn save_manual(&mut self) {
+        if self.platform.can_pick_file() {
+            match self.platform.export_to_downloads("JeraMath - Manual de uso.pdf", MANUAL_PDF) {
+                Ok(_) => self.say("Manual descargado: JeraMath - Manual de uso.pdf", false),
+                Err(e) => self.say(format!("No se pudo descargar el manual: {e}"), true),
+            }
+            return;
+        }
         match self.store.write_bytes("JeraMath - Manual de uso", "pdf", MANUAL_PDF) {
             Ok(p) => {
                 let shown = self.store.display(&p);
@@ -1156,11 +1164,13 @@ impl App {
                             next = Some(Dialog::Reference { query: String::new() });
                             swap = true;
                         }
-                        if ui
-                            .button("📄  Guardar manual (PDF)")
-                            .on_hover_text("Lo guarda en «exportados» para abrirlo con tu lector de PDF")
-                            .clicked()
-                        {
+                        let on_web = self.platform.can_pick_file();
+                        let (label, hint) = if on_web {
+                            ("📄  Descargar manual (PDF)", "Lo descarga a tu carpeta de descargas")
+                        } else {
+                            ("📄  Guardar manual (PDF)", "Lo guarda en «exportados» para abrirlo con tu lector de PDF")
+                        };
+                        if ui.button(label).on_hover_text(hint).clicked() {
                             self.save_manual();
                             keep = false;
                         }
@@ -1437,7 +1447,7 @@ Cada figura y cada osciloscopio tiene su ventana. En «Ajustes» puedes cambiar 
 
 FUNCIONES
 help en la ventana de comandos lista todas: tf, zpk, ss, c2d, feedback, step, lsim, bode, margin, nyquist, rlocus, pzmap, place, lqr, laplace, ztrans, ode45, eig, roots, plot, subplot…
-En «Ayuda» hay un buscador: escribe un comando (como help en MATLAB) y te dice cómo se usa. El botón «Guardar manual (PDF)» deja el manual completo en la carpeta JeraMath (exportados) para abrirlo con tu lector de PDF.
+En «Ayuda» hay un buscador: escribe un comando (como help en MATLAB) y te dice cómo se usa. El botón del manual deja el manual completo en PDF: en Android lo guarda en la carpeta JeraMath (exportados) y en el navegador lo descarga, para abrirlo con tu lector de PDF.
 
 ARCHIVOS
 Tus scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en la carpeta de la app (Android/data/.../files/JeraMath), que save, load y csvread también usan.
