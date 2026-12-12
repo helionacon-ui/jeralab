@@ -131,6 +131,19 @@ enum Op {
         ts: f64,
         seed: u64,
     },
+    /// Sum of each input times its weight.
+    WeightedSum {
+        weights: Vec<f64>,
+    },
+    /// Mechanical play: the output only moves once the input leaves a band of half-width `half`.
+    Backlash {
+        half: f64,
+        initial: f64,
+    },
+    /// Backward difference `(u[k] - u[k-1]) / ts`, sampled every `ts`.
+    DiscreteDerivative {
+        ts: f64,
+    },
     Scope,
     /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
     Zoh {
@@ -360,6 +373,21 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
             let seed = scalar_param(it, b, "seed")?;
             (Op::Noise { mean: scalar_param(it, b, "mean")?, amplitude, ts: sample_time(it, b)?, seed: seed as i64 as u64 }, 0, true)
         }
+        Kind::WeightedSum => {
+            let weights = vector_param(it, b, "weights")?;
+            if weights.is_empty() {
+                return Err(err(b, "give at least one weight"));
+            }
+            (Op::WeightedSum { weights }, 0, true)
+        }
+        Kind::Backlash => {
+            let width = scalar_param(it, b, "width")?;
+            if width < 0.0 {
+                return Err(err(b, "the play width can't be negative"));
+            }
+            (Op::Backlash { half: width / 2.0, initial: scalar_param(it, b, "initial")? }, 0, true)
+        }
+        Kind::DiscreteDerivative => (Op::DiscreteDerivative { ts: sample_time(it, b)? }, 0, true),
         Kind::Scope => (Op::Scope, 0, true),
         Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
         Kind::UnitDelay => (Op::UnitDelay { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
@@ -456,6 +484,7 @@ impl Simulation {
                 Op::DiscreteLti { sys, .. } => vec![0.0; sys.order()],
                 Op::UnitDelay { initial, .. } => vec![*initial],
                 Op::DiscreteIntegrator { initial, .. } => vec![*initial],
+                Op::DiscreteDerivative { .. } => vec![0.0],
                 _ => Vec::new(),
             })
             .collect();
@@ -467,6 +496,7 @@ impl Simulation {
                 Op::RateLimiter { initial, .. } => *initial,
                 Op::DiscreteIntegrator { initial, .. } => *initial,
                 Op::Noise { mean, .. } => *mean,
+                Op::Backlash { initial, .. } => *initial,
                 _ => 0.0,
             })
             .collect();
@@ -661,8 +691,28 @@ impl Simulation {
                         u(2)
                     }
                 }
+                Op::WeightedSum { weights } => weights.iter().enumerate().map(|(i, w)| w * u(i)).sum(),
+                Op::Backlash { half, .. } => {
+                    if self.major {
+                        let x = u(0);
+                        let y = self.held[k];
+                        self.held[k] = if x > y + half {
+                            x - half
+                        } else if x < y - half {
+                            x + half
+                        } else {
+                            y
+                        };
+                    }
+                    self.held[k]
+                }
                 Op::Scope => 0.0,
-                Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } | Op::DiscreteIntegrator { ts, .. } | Op::Noise { ts, .. } => {
+                Op::Zoh { ts }
+                | Op::UnitDelay { ts, .. }
+                | Op::DiscreteLti { ts, .. }
+                | Op::DiscreteIntegrator { ts, .. }
+                | Op::Noise { ts, .. }
+                | Op::DiscreteDerivative { ts } => {
                     let ts = *ts;
                     let hit = self.major && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts;
                     if hit {
@@ -673,6 +723,7 @@ impl Simulation {
                             Op::DiscreteLti { sys, .. } => sys.output(&self.dstate[k], uk),
                             Op::DiscreteIntegrator { .. } => self.dstate[k][0],
                             Op::Noise { mean, amplitude, seed, .. } => mean + amplitude * (2.0 * unit_noise(*seed, k, self.next_hit[k]) - 1.0),
+                            Op::DiscreteDerivative { ts } => (uk - self.dstate[k][0]) / ts,
                             _ => 0.0,
                         };
                         self.held[k] = out;
@@ -732,7 +783,12 @@ impl Simulation {
                     discrete: self.nodes[k].inputs.iter().all(|&(s, _)| {
                         matches!(
                             self.nodes[s].op,
-                            Op::Zoh { .. } | Op::UnitDelay { .. } | Op::DiscreteLti { .. } | Op::DiscreteIntegrator { .. } | Op::Noise { .. }
+                            Op::Zoh { .. }
+                                | Op::UnitDelay { .. }
+                                | Op::DiscreteLti { .. }
+                                | Op::DiscreteIntegrator { .. }
+                                | Op::Noise { .. }
+                                | Op::DiscreteDerivative { .. }
                         )
                     }),
                 })
@@ -756,7 +812,8 @@ impl Simulation {
                 | Op::UnitDelay { ts, .. }
                 | Op::DiscreteLti { ts, .. }
                 | Op::DiscreteIntegrator { ts, .. }
-                | Op::Noise { ts, .. } = self.nodes[k].op
+                | Op::Noise { ts, .. }
+                | Op::DiscreteDerivative { ts } = self.nodes[k].op
                     && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts
                 {
                     let uk = self.nodes[k].inputs.first().map_or(0.0, |&(s, _)| y[s]);
@@ -768,6 +825,7 @@ impl Simulation {
                             self.dstate[k] = next;
                         }
                         Op::DiscreteIntegrator { .. } => self.dstate[k][0] += ts * uk,
+                        Op::DiscreteDerivative { .. } => self.dstate[k][0] = uk,
                         _ => {}
                     }
                     while t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts {

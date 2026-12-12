@@ -433,6 +433,7 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
     ("Matemáticas", "Función f(u)", "Expresión en u y t, por ejemplo sin(u)"),
     ("Matemáticas", "Sesgo", "Suma una constante a la entrada: u + desplazamiento"),
     ("Matemáticas", "Mínimo/Máximo", "Función (min o max) y número de entradas"),
+    ("Matemáticas", "Combinación ponderada", "Vector de pesos; suma cada entrada por su peso (una entrada por peso)"),
     ("Continuos", "Integrador", "Condición inicial"),
     ("Continuos", "Derivada", "Sin parámetros"),
     ("Continuos", "Función de transferencia", "Numerador y denominador"),
@@ -443,6 +444,7 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
     ("Discretos", "Retardo unitario", "Periodo de muestreo y valor inicial"),
     ("Discretos", "Función de transferencia discreta", "Numerador y denominador en z, periodo"),
     ("Discretos", "Integrador discreto", "Periodo de muestreo y condición inicial (suma rectangular)"),
+    ("Discretos", "Derivada discreta", "Periodo de muestreo; diferencia hacia atrás (u[k]-u[k-1])/T"),
     ("No lineales", "Saturación", "Límites superior e inferior"),
     ("No lineales", "Valor absoluto", "Sin parámetros: da |u|"),
     ("No lineales", "Signo", "Sin parámetros: da −1, 0 o +1 según el signo"),
@@ -452,6 +454,7 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
     ("No lineales", "Limitador de pendiente", "Pendiente máxima de subida y de bajada, y salida inicial"),
     ("No lineales", "Tabla de consulta 1-D", "Puntos de entrada (crecientes) y valores de salida; interpola linealmente"),
     ("No lineales", "Conmutador", "Umbral; deja pasar la 1.ª o la 3.ª entrada según la 2.ª (control)"),
+    ("No lineales", "Juego mecánico", "Ancho del juego y salida inicial; modela holgura/backlash"),
     ("Visualización", "Osciloscopio", "Número de entradas"),
 ];
 

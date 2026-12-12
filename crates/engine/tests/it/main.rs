@@ -978,3 +978,72 @@ fn noise_is_bounded_reproducible_and_sampled() {
     let equal = a.windows(2).filter(|w| w[0] == w[1]).count();
     assert!(equal > a.len() / 2, "the output holds between samples");
 }
+
+#[test]
+fn weighted_sum_combines_inputs() {
+    // 2·5 + (-3)·1 = 7.
+    let mut d = Diagram::default();
+    let a = d.add(Kind::Constant, [0.0, 0.0]);
+    let b = d.add(Kind::Constant, [0.0, 100.0]);
+    let w = d.add(Kind::WeightedSum, [150.0, 0.0]);
+    let sc = d.add(Kind::Scope, [280.0, 0.0]);
+    if let Some(x) = d.block_mut(a) {
+        x.params = vec!["5".into()];
+    }
+    if let Some(x) = d.block_mut(b) {
+        x.params = vec!["1".into()];
+    }
+    if let Some(x) = d.block_mut(w) {
+        x.params = vec!["[2 -3]".into()];
+    }
+    d.connect(Port { block: a, port: 0 }, Port { block: w, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: b, port: 0 }, Port { block: w, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: w, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    let (_t, y) = first_scope(&d);
+    assert!(y.iter().all(|v| (*v - 7.0).abs() < 1e-9), "2·5 - 3·1 = 7 throughout");
+}
+
+#[test]
+fn backlash_holds_within_the_play() {
+    // A sine of amplitude 2 through a play of width 1 (half 0.5).
+    let mut d = Diagram::default();
+    let s = d.add(Kind::Sine, [0.0, 0.0]);
+    let bl = d.add(Kind::Backlash, [120.0, 0.0]);
+    let sc = d.add(Kind::Scope, [240.0, 0.0]);
+    if let Some(x) = d.block_mut(s) {
+        x.params = vec!["2".into(), "1".into(), "0".into(), "0".into()];
+    }
+    if let Some(x) = d.block_mut(bl) {
+        x.params = vec!["1".into(), "0".into()];
+    }
+    if let Some(x) = d.block_mut(sc) {
+        x.params = vec!["2".into()];
+    }
+    d.connect(Port { block: s, port: 0 }, Port { block: bl, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: bl, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: s, port: 0 }, Port { block: sc, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+    let res = {
+        let mut it = Interp::new();
+        sim::simulate(&d, &mut it).unwrap_or_else(|e| panic!("{e}"))
+    };
+    let out = &res.scopes[0].signals[0];
+    let inp = &res.scopes[0].signals[1];
+    // The output never strays more than the half-width from the input.
+    for (u, y) in inp.iter().zip(out) {
+        assert!((u - y).abs() <= 0.5 + 1e-6, "the output stays within the play of the input");
+    }
+    // And it genuinely holds: somewhere the output is flat while the input moves.
+    let held = inp.windows(2).zip(out.windows(2)).any(|(ui, yi)| yi[0] == yi[1] && ui[0] != ui[1]);
+    assert!(held, "inside the play the output does not move with the input");
+}
+
+#[test]
+fn discrete_derivative_measures_the_slope() {
+    // A ramp of slope 2 differentiated with T = 0.5 s settles at 2.
+    let (t, y) = through(Kind::DiscreteDerivative, &["0.5"], Kind::Ramp, &["2", "0"]);
+    for (ti, yi) in t.iter().zip(&y) {
+        if *ti >= 1.0 {
+            assert!((yi - 2.0).abs() < 1e-9, "the slope of the ramp is 2 (at t = {ti}, got {yi})");
+        }
+    }
+}

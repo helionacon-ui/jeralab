@@ -708,6 +708,24 @@ impl Canvas {
                 let pts: Vec<_> = ys.iter().enumerate().map(|(i, yy)| c + vec2(-w + i as f32 * step, yy * h)).collect();
                 painter.add(Shape::line(pts, Stroke::new(1.8, pal.text)));
             }
+            Kind::WeightedSum => {
+                painter.text(c - vec2(0.0, 6.0 * z), Align2::CENTER_CENTER, "Σ", FontId::proportional(20.0 * z), pal.text);
+                painter.text(c + vec2(0.0, 12.0 * z), Align2::CENTER_CENTER, "wᵢ·uᵢ", FontId::proportional(10.0 * z), pal.text_dim);
+            }
+            Kind::Backlash => {
+                // The backlash loop: a slanted parallelogram (engaged branches plus the play).
+                let w = 20.0 * z;
+                let h = 11.0 * z;
+                let a = 8.0 * z;
+                let pts = vec![c + vec2(-w, h), c + vec2(w - a, h), c + vec2(w, -h), c + vec2(-w + a, -h)];
+                painter.add(Shape::closed_line(pts, Stroke::new(2.0, pal.text)));
+            }
+            Kind::DiscreteDerivative => {
+                let f = FontId::proportional(13.5 * z);
+                painter.text(c - vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, "z − 1", f.clone(), pal.text);
+                painter.line_segment([c + vec2(-r.width() * 0.3, 0.0), c + vec2(r.width() * 0.3, 0.0)], Stroke::new(1.2, pal.text));
+                painter.text(c + vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, "T·z", f, pal.text);
+            }
         }
     }
 }
