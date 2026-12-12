@@ -663,7 +663,9 @@ impl App {
         let scripts = self.store.list(Folder::Scripts);
         let models = self.store.list(Folder::Diagrams);
         let exports = self.store.list(Folder::Exports);
-        if self.platform.has_downloads() {
+        // On the web there is no device folder to copy to or from; «Abrir»/«Guardar» handle
+        // single files through the browser instead, so these folder-wide buttons are hidden.
+        if self.platform.has_downloads() && !self.platform.can_pick_file() {
             ui.horizontal_wrapped(|ui| {
                 if icons::wide(ui, Icon::Save, "Exportar a Descargas", false)
                     .on_hover_text("Copia tus archivos a Descargas/JeraMath, visible en el gestor de archivos")
