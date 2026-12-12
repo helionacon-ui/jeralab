@@ -228,6 +228,15 @@ def build(runner, out_path):
                  ["3", "Si tenías una versión anterior y la instalación falla, desinstálala antes: mientras las versiones no lleven una firma fija, no se actualizan una sobre otra."],
                  ["4", "Para abrir scripts copiados desde el PC: copia el .m por USB a Android/data/io.github.helionacon.jeralab/files/JeraMath/scripts (en Samsung, con «Mis archivos»). No hace falta ningún permiso."]],
                 [14 * mm, W - 14 * mm]),
+          P("En el navegador (iPhone, iPad y PC)", h2),
+          P("La misma aplicación está también en la web, sin instalar nada: es el mismo programa compilado a WebAssembly. "
+            "Abre <font name='Mono'>helionacon-ui.github.io/jeralab</font> en Safari o Chrome. En iPhone o iPad, con "
+            "<b>Compartir &gt; Añadir a pantalla de inicio</b> queda como un icono y se abre a pantalla completa, igual que una app."),
+          table([["", "Android (APK)", "Navegador (web)"],
+                 ["Ventana de comandos, scripts y modelos", "Sí", "Sí"],
+                 ["Gráficas y simulación de bloques", "Sí", "Sí"],
+                 ["Guardar scripts y modelos en el dispositivo", "Sí", "No: se trabaja en memoria; para conservar archivos, usa la versión de Android"]],
+                [W - 86 * mm, 30 * mm, 56 * mm]),
           P("La pantalla en una tableta", h2),
           picture("escritorio.png", W),
           Spacer(1, 5),
