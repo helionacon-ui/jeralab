@@ -175,13 +175,21 @@ impl App {
                     self.new_tab();
                 }
                 if icons::wide(ui, Icon::Open, "Abrir", false).clicked() {
-                    self.dialog = Some(Dialog::Open(Folder::Scripts));
+                    if self.platform.can_pick_file() {
+                        self.platform.pick_file();
+                    } else {
+                        self.dialog = Some(Dialog::Open(Folder::Scripts));
+                    }
                 }
                 if icons::wide(ui, Icon::Save, "Guardar", false).clicked() {
-                    let n = self.script_name.clone();
-                    self.save_script(&n);
+                    if self.platform.can_pick_file() {
+                        self.download_script();
+                    } else {
+                        let n = self.script_name.clone();
+                        self.save_script(&n);
+                    }
                 }
-                if icons::wide(ui, Icon::Save, "Guardar como", false).clicked() {
+                if !self.platform.can_pick_file() && icons::wide(ui, Icon::Save, "Guardar como", false).clicked() {
                     self.dialog = Some(Dialog::SaveAs { folder: Folder::Scripts, name: self.script_name.clone() });
                 }
                 if icons::wide(ui, Icon::Console, "% Comentar", false)

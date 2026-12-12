@@ -1146,6 +1146,7 @@ dependencies = [
  "image",
  "jeralab-engine",
  "jni 0.21.1",
+ "js-sys",
  "log",
  "serde",
  "serde_json",

@@ -72,10 +72,18 @@ pub trait Platform {
     fn read_download(&self, _name: &str) -> Result<Vec<u8>, String> {
         Err("no disponible".into())
     }
-    /// A file just handed to the app via «Abrir con»/«Compartir», if there is a new one.
+    /// A file just handed to the app via «Abrir con»/«Compartir», or picked with `pick_file`.
     fn take_opened_file(&self) -> Option<(String, Vec<u8>)> {
         None
     }
+
+    /// Whether this platform can open a file chooser to bring a file in from the device. The web
+    /// build can (the browser's file picker); Android uses «Abrir con» and leaves this off.
+    fn can_pick_file(&self) -> bool {
+        false
+    }
+    /// Opens the device's file chooser. The chosen file arrives later via `take_opened_file`.
+    fn pick_file(&self) {}
 }
 
 pub struct NoPlatform;
@@ -790,6 +798,31 @@ impl App {
         }
     }
 
+    /// Hands the current script to the device as a download (the web build has no folder to
+    /// save into, so «Guardar» downloads the .m through the browser instead).
+    pub(crate) fn download_script(&mut self) {
+        let name = format!("{}.m", files::clean_name(&self.script_name));
+        let bytes = self.script.clone().into_bytes();
+        match self.platform.export_to_downloads(&name, &bytes) {
+            Ok(_) => self.say(format!("Descargado {name}"), false),
+            Err(e) => self.say(format!("No se pudo descargar: {e}"), true),
+        }
+    }
+
+    /// Hands the current model to the device as a download (`.ocd.json`).
+    pub(crate) fn download_diagram(&mut self) {
+        let stem = files::clean_name(&self.diagram.name);
+        let text = match self.diagram.to_json() {
+            Ok(t) => t,
+            Err(e) => return self.say(e, true),
+        };
+        let name = format!("{stem}.ocd.json");
+        match self.platform.export_to_downloads(&name, text.as_bytes()) {
+            Ok(_) => self.say(format!("Descargado {name}"), false),
+            Err(e) => self.say(format!("No se pudo descargar: {e}"), true),
+        }
+    }
+
     pub(crate) fn export_csv(&mut self) {
         let Some(res) = &self.sim else {
             return self.say("Primero simula el modelo.", true);
@@ -1458,12 +1491,25 @@ impl eframe::App for App {
             self.touch = touch;
         }
         self.handle_back(ctx);
-        // A file opened from a file manager with «Abrir con» or «Compartir».
+        // A file opened from a file manager with «Abrir con»/«Compartir», or picked on the web.
         if let Some((name, bytes)) = self.platform.take_opened_file() {
-            let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("importado").to_string();
+            let text = jeralab_engine::mlang::interp::decode_text(&bytes);
             let _ = self.store.import_file(&name, &bytes);
-            self.load_script(&stem, jeralab_engine::mlang::interp::decode_text(&bytes));
-            self.say(format!("Abierto {name}"), false);
+            if name.ends_with(".ocd.json") || name.ends_with(".json") {
+                match jeralab_engine::diagram::Diagram::from_json(&text) {
+                    Ok(d) => {
+                        self.diagram = d;
+                        self.after_new_model();
+                        self.top_tab = TopTab::Model;
+                        self.say(format!("Abierto {name}"), false);
+                    }
+                    Err(e) => self.say(format!("No se pudo abrir el modelo: {e}"), true),
+                }
+            } else {
+                let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("importado").to_string();
+                self.load_script(&stem, text);
+                self.say(format!("Abierto {name}"), false);
+            }
         }
         // Undo/redo for the model editor, when not typing in a field.
         if (self.page == Page::Model || self.top_tab == TopTab::Model) && !ctx.egui_wants_keyboard_input() {

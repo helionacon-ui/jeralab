@@ -261,11 +261,19 @@ impl App {
                 self.new_tab();
             }
             if big(ui, Icon::Open, "Abrir\nscript").clicked() {
-                self.dialog = Some(Dialog::Open(Folder::Scripts));
+                if self.platform.can_pick_file() {
+                    self.platform.pick_file();
+                } else {
+                    self.dialog = Some(Dialog::Open(Folder::Scripts));
+                }
             }
             if big(ui, Icon::Save, "Guardar\nscript").clicked() {
-                let n = self.script_name.clone();
-                self.save_script(&n);
+                if self.platform.can_pick_file() {
+                    self.download_script();
+                } else {
+                    let n = self.script_name.clone();
+                    self.save_script(&n);
+                }
             }
         });
         group(ui, "VARIABLE", |ui| {
@@ -370,11 +378,19 @@ impl App {
                 self.dialog = Some(Dialog::ConfirmNewModel);
             }
             if big(ui, Icon::Open, "Abrir\nmodelo").clicked() {
-                self.dialog = Some(Dialog::Open(Folder::Diagrams));
+                if self.platform.can_pick_file() {
+                    self.platform.pick_file();
+                } else {
+                    self.dialog = Some(Dialog::Open(Folder::Diagrams));
+                }
             }
             if big(ui, Icon::Save, "Guardar\nmodelo").clicked() {
-                let n = self.diagram.name.clone();
-                self.save_diagram(&n);
+                if self.platform.can_pick_file() {
+                    self.download_diagram();
+                } else {
+                    let n = self.diagram.name.clone();
+                    self.save_diagram(&n);
+                }
             }
         });
         group(ui, "EJEMPLOS", |ui| {
