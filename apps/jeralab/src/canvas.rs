@@ -674,6 +674,40 @@ impl Canvas {
                 painter.line_segment([c + vec2(-r.width() * 0.3, 0.0), c + vec2(r.width() * 0.3, 0.0)], Stroke::new(1.2, pal.text));
                 painter.text(c + vec2(0.0, 10.0 * z), Align2::CENTER_CENTER, "z − 1", f, pal.text);
             }
+            Kind::Lookup => {
+                // A nonlinear curve through its breakpoints.
+                let w = 22.0 * z;
+                let h = 13.0 * z;
+                let pts = vec![c + vec2(-w, h), c + vec2(-w * 0.3, h * 0.1), c + vec2(w * 0.35, -h * 0.4), c + vec2(w, -h)];
+                painter.add(Shape::line(pts.clone(), Stroke::new(2.0, pal.text)));
+                for p in &pts {
+                    painter.circle_filled(*p, 1.8 * z, pal.text);
+                }
+            }
+            Kind::Switch => {
+                // A throw selecting one of two inputs onto the output.
+                let w = 20.0 * z;
+                let h = 11.0 * z;
+                let in_hi = c + vec2(-w, -h);
+                let in_lo = c + vec2(-w, h);
+                let out = c + vec2(w, 0.0);
+                let pivot = c + vec2(-w * 0.2, 0.0);
+                painter.line_segment([pivot, out], Stroke::new(2.0, pal.text));
+                painter.line_segment([in_lo, pivot], Stroke::new(2.0, pal.text));
+                painter.line_segment([in_hi, c + vec2(-w * 0.45, -h * 0.55)], Stroke::new(2.0, pal.text_dim));
+                for p in [in_hi, in_lo, out] {
+                    painter.circle_filled(p, 1.8 * z, pal.text);
+                }
+            }
+            Kind::Noise => {
+                // A jagged random trace.
+                let w = 22.0 * z;
+                let h = 12.0 * z;
+                let ys = [0.2f32, -0.7, 0.5, -0.3, 0.9, -0.5, 0.3];
+                let step = 2.0 * w / (ys.len() as f32 - 1.0);
+                let pts: Vec<_> = ys.iter().enumerate().map(|(i, yy)| c + vec2(-w + i as f32 * step, yy * h)).collect();
+                painter.add(Shape::line(pts, Stroke::new(1.8, pal.text)));
+            }
         }
     }
 }

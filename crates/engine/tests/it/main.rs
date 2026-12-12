@@ -897,3 +897,84 @@ fn discrete_integrator_accumulates_in_steps() {
     assert!((last - 20.0).abs() < 1e-6, "the rectangular sum matches the integral of 2 over 10 s: {last}");
     assert!(t.len() > 50, "enough points to see the staircase");
 }
+
+fn at<'a>(t: &[f64], y: &'a [f64], when: f64) -> &'a f64 {
+    let i = t.iter().position(|ti| (ti - when).abs() < 0.006).unwrap_or_else(|| panic!("no sample near {when}"));
+    &y[i]
+}
+
+#[test]
+fn lookup_table_interpolates_between_points() {
+    // Curve (0,0)-(1,10)-(2,30); a unit-slope ramp feeds input = t.
+    let (t, y) = through(Kind::Lookup, &["[0 1 2]", "[0 10 30]"], Kind::Ramp, &[]);
+    assert!((at(&t, &y, 0.0) - 0.0).abs() < 1e-9, "at the first breakpoint the output is its value");
+    assert!((at(&t, &y, 0.5) - 5.0).abs() < 0.2, "halfway up the first segment it is 5");
+    assert!((at(&t, &y, 1.5) - 20.0).abs() < 0.3, "halfway up the second segment it is 20");
+    let last = *y.last().unwrap_or_else(|| panic!("empty"));
+    assert!((last - 30.0).abs() < 1e-9, "beyond the last point the output is clamped to 30");
+}
+
+#[test]
+fn switch_selects_by_control() {
+    // Control steps from 0 to 10 at t = 3; threshold 5. Output is B (0) before, A (1) after.
+    let mut d = Diagram::default();
+    let a = d.add(Kind::Constant, [0.0, 0.0]);
+    let ctrl = d.add(Kind::Step, [0.0, 80.0]);
+    let b = d.add(Kind::Constant, [0.0, 160.0]);
+    let sw = d.add(Kind::Switch, [150.0, 80.0]);
+    let sc = d.add(Kind::Scope, [280.0, 80.0]);
+    if let Some(x) = d.block_mut(a) {
+        x.params = vec!["1".into()];
+    }
+    if let Some(x) = d.block_mut(ctrl) {
+        x.params = vec!["3".into(), "0".into(), "10".into()];
+    }
+    if let Some(x) = d.block_mut(b) {
+        x.params = vec!["0".into()];
+    }
+    if let Some(x) = d.block_mut(sw) {
+        x.params = vec!["5".into()];
+    }
+    d.connect(Port { block: a, port: 0 }, Port { block: sw, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: ctrl, port: 0 }, Port { block: sw, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: b, port: 0 }, Port { block: sw, port: 2 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: sw, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = first_scope(&d);
+    assert!(y.iter().all(|v| *v == 0.0 || *v == 1.0), "the output is one input or the other");
+    for (ti, yi) in t.iter().zip(&y) {
+        if *ti < 2.5 {
+            assert!(*yi == 0.0, "before the control rises it passes input B");
+        }
+        if *ti > 3.5 {
+            assert!(*yi == 1.0, "after the control crosses it passes input A");
+        }
+    }
+}
+
+fn noise_run(seed: &str) -> Vec<f64> {
+    let mut d = Diagram::default();
+    let ng = d.add(Kind::Noise, [0.0, 0.0]);
+    let sc = d.add(Kind::Scope, [150.0, 0.0]);
+    if let Some(x) = d.block_mut(ng) {
+        x.params = vec!["0".into(), "1".into(), "0.1".into(), seed.into()];
+    }
+    d.connect(Port { block: ng, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    first_scope(&d).1
+}
+
+#[test]
+fn noise_is_bounded_reproducible_and_sampled() {
+    let a = noise_run("42");
+    let b = noise_run("42");
+    assert_eq!(a, b, "the same seed gives the same sequence");
+    assert!(noise_run("7") != a, "a different seed gives a different sequence");
+    assert!(a.iter().all(|v| (-1.0..1.0).contains(v)), "stays inside mean ± amplitude");
+    let min = a.iter().cloned().fold(f64::INFINITY, f64::min);
+    let max = a.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    assert!(min < -0.2 && max > 0.2, "it actually varies");
+    let mean = a.iter().sum::<f64>() / a.len() as f64;
+    assert!(mean.abs() < 0.3, "roughly zero mean over the run: {mean}");
+    // Sampled at 0.1 s over a 0.01 s grid: adjacent points are usually equal (held).
+    let equal = a.windows(2).filter(|w| w[0] == w[1]).count();
+    assert!(equal > a.len() / 2, "the output holds between samples");
+}

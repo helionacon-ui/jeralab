@@ -36,6 +36,9 @@ pub enum Kind {
     Relay,
     RateLimiter,
     DiscreteIntegrator,
+    Lookup,
+    Switch,
+    Noise,
 }
 
 /// Where a block sits in the palette.
@@ -63,13 +66,14 @@ macro_rules! p {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 30] = [
+    pub const ALL: [Kind; 33] = [
         Kind::Constant,
         Kind::Step,
         Kind::Ramp,
         Kind::Sine,
         Kind::Pulse,
         Kind::Clock,
+        Kind::Noise,
         Kind::Gain,
         Kind::Sum,
         Kind::Product,
@@ -89,6 +93,8 @@ impl Kind {
         Kind::Quantizer,
         Kind::Relay,
         Kind::RateLimiter,
+        Kind::Lookup,
+        Kind::Switch,
         Kind::ZeroOrderHold,
         Kind::UnitDelay,
         Kind::DiscreteTf,
@@ -128,6 +134,9 @@ impl Kind {
             Kind::Relay => "Relé con histéresis",
             Kind::RateLimiter => "Limitador de pendiente",
             Kind::DiscreteIntegrator => "Integrador discreto",
+            Kind::Lookup => "Tabla de consulta 1-D",
+            Kind::Switch => "Conmutador",
+            Kind::Noise => "Generador de ruido",
         }
     }
 
@@ -164,16 +173,27 @@ impl Kind {
             Kind::Relay => "Rele",
             Kind::RateLimiter => "Pendiente",
             Kind::DiscreteIntegrator => "IntD",
+            Kind::Lookup => "Tabla",
+            Kind::Switch => "Conm",
+            Kind::Noise => "Ruido",
         }
     }
 
     pub fn group(self) -> Group {
         match self {
-            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock => Group::Sources,
+            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise => Group::Sources,
             Kind::Gain | Kind::Sum | Kind::Product | Kind::Function | Kind::Bias | Kind::MinMax => Group::Math,
             Kind::Integrator | Kind::Derivative | Kind::TransferFn | Kind::Pid | Kind::Delay | Kind::LtiSystem => Group::Continuous,
             Kind::ZeroOrderHold | Kind::UnitDelay | Kind::DiscreteTf | Kind::DiscreteIntegrator => Group::Discrete,
-            Kind::Saturation | Kind::Abs | Kind::Sign | Kind::DeadZone | Kind::Quantizer | Kind::Relay | Kind::RateLimiter => Group::Nonlinear,
+            Kind::Saturation
+            | Kind::Abs
+            | Kind::Sign
+            | Kind::DeadZone
+            | Kind::Quantizer
+            | Kind::Relay
+            | Kind::RateLimiter
+            | Kind::Lookup
+            | Kind::Switch => Group::Nonlinear,
             Kind::Scope => Group::Sinks,
         }
     }
@@ -226,6 +246,14 @@ impl Kind {
                 p!("initial", "Salida inicial", "0"),
             ],
             Kind::DiscreteIntegrator => &[p!("ts", "Periodo de muestreo (s)", "0.1"), p!("initial", "Condición inicial", "0")],
+            Kind::Lookup => &[p!("x", "Puntos de entrada (crecientes)", "[-1 0 1]"), p!("y", "Valores de salida", "[-1 0 1]")],
+            Kind::Switch => &[p!("threshold", "Umbral de la señal de control (puerto central)", "0")],
+            Kind::Noise => &[
+                p!("mean", "Media", "0"),
+                p!("amplitude", "Amplitud (±)", "1"),
+                p!("ts", "Periodo de muestreo (s)", "0.1"),
+                p!("seed", "Semilla", "0"),
+            ],
         }
     }
 
@@ -257,9 +285,10 @@ impl Block {
     /// The number of input ports, which for some blocks follows a parameter.
     pub fn inputs(&self) -> usize {
         match self.kind {
-            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock => 0,
+            Kind::Constant | Kind::Step | Kind::Ramp | Kind::Sine | Kind::Pulse | Kind::Clock | Kind::Noise => 0,
             Kind::Sum => self.param("signs").chars().filter(|c| *c == '+' || *c == '-').count().clamp(1, 8),
             Kind::Product | Kind::Scope | Kind::MinMax => self.param("inputs").trim().parse::<usize>().unwrap_or(2).clamp(1, 8),
+            Kind::Switch => 3,
             _ => 1,
         }
     }

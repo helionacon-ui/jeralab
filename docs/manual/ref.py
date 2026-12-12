@@ -312,6 +312,7 @@ BLOCKS = [
  ("Fuentes", "Seno", "Amplitud, frecuencia (rad/s), fase, desplazamiento"),
  ("Fuentes", "Pulsos", "Amplitud, periodo, ciclo de trabajo (%)"),
  ("Fuentes", "Reloj", "Sin parámetros: da el tiempo"),
+ ("Fuentes", "Generador de ruido", "Media, amplitud (±), periodo de muestreo y semilla (ruido uniforme reproducible)"),
  ("Matemáticas", "Ganancia", "Ganancia"),
  ("Matemáticas", "Suma", "Signos, por ejemplo +- o ++-"),
  ("Matemáticas", "Producto", "Número de entradas"),
@@ -335,6 +336,8 @@ BLOCKS = [
  ("No lineales", "Cuantizador", "Intervalo de cuantización (redondea al múltiplo más cercano)"),
  ("No lineales", "Relé con histéresis", "Puntos de activación y desactivación, y salidas activada y desactivada"),
  ("No lineales", "Limitador de pendiente", "Pendiente máxima de subida y de bajada, y salida inicial"),
+ ("No lineales", "Tabla de consulta 1-D", "Puntos de entrada (crecientes) y valores de salida; interpola linealmente"),
+ ("No lineales", "Conmutador", "Umbral; deja pasar la 1.ª o la 3.ª entrada según la 2.ª (control)"),
  ("Visualización", "Osciloscopio", "Número de entradas"),
 ]
 

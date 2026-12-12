@@ -115,6 +115,22 @@ enum Op {
         ts: f64,
         initial: f64,
     },
+    /// Piecewise-linear curve: input mapped through breakpoints `xs` to values `ys`.
+    Lookup {
+        xs: Vec<f64>,
+        ys: Vec<f64>,
+    },
+    /// Passes input 0 when the control (input 1) reaches `threshold`, else input 2.
+    Switch {
+        threshold: f64,
+    },
+    /// Reproducible uniform noise in `[mean-amplitude, mean+amplitude)`, sampled every `ts`.
+    Noise {
+        mean: f64,
+        amplitude: f64,
+        ts: f64,
+        seed: u64,
+    },
     Scope,
     /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
     Zoh {
@@ -169,6 +185,37 @@ fn sample_time(it: &mut Interp, b: &Block) -> Result<f64, SimError> {
         return Err(err(b, "the sample time must be positive"));
     }
     Ok(ts)
+}
+
+/// Linear interpolation of `x` over the breakpoints `xs` (strictly increasing) to `ys`,
+/// clamped to the end values outside the range. `xs` and `ys` have equal length ≥ 2.
+fn lookup_1d(xs: &[f64], ys: &[f64], x: f64) -> f64 {
+    let n = xs.len();
+    if x <= xs[0] {
+        return ys[0];
+    }
+    if x >= xs[n - 1] {
+        return ys[n - 1];
+    }
+    let mut i = 0;
+    while i + 1 < n && xs[i + 1] < x {
+        i += 1;
+    }
+    let t = (x - xs[i]) / (xs[i + 1] - xs[i]);
+    ys[i] + t * (ys[i + 1] - ys[i])
+}
+
+/// A reproducible uniform draw in `[0, 1)` from `(seed, node, index)` via splitmix64,
+/// so a noise block gives the same sequence every run and differs between blocks.
+fn unit_noise(seed: u64, node: usize, index: u64) -> f64 {
+    let mut z = seed
+        .wrapping_add((node as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+        .wrapping_add(index.wrapping_mul(0xD1B5_4A32_D192_ED03))
+        .wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64
 }
 
 fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
@@ -290,6 +337,29 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
             (Op::RateLimiter { rising, falling, initial: scalar_param(it, b, "initial")? }, 0, true)
         }
         Kind::DiscreteIntegrator => (Op::DiscreteIntegrator { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
+        Kind::Lookup => {
+            let xs = vector_param(it, b, "x")?;
+            let ys = vector_param(it, b, "y")?;
+            if xs.len() < 2 {
+                return Err(err(b, "the lookup table needs at least two points"));
+            }
+            if xs.len() != ys.len() {
+                return Err(err(b, "the input and output lists must be the same length"));
+            }
+            if xs.windows(2).any(|w| w[1] <= w[0]) {
+                return Err(err(b, "the input points must be strictly increasing"));
+            }
+            (Op::Lookup { xs, ys }, 0, true)
+        }
+        Kind::Switch => (Op::Switch { threshold: scalar_param(it, b, "threshold")? }, 0, true),
+        Kind::Noise => {
+            let amplitude = scalar_param(it, b, "amplitude")?;
+            if amplitude < 0.0 {
+                return Err(err(b, "the amplitude can't be negative"));
+            }
+            let seed = scalar_param(it, b, "seed")?;
+            (Op::Noise { mean: scalar_param(it, b, "mean")?, amplitude, ts: sample_time(it, b)?, seed: seed as i64 as u64 }, 0, true)
+        }
         Kind::Scope => (Op::Scope, 0, true),
         Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
         Kind::UnitDelay => (Op::UnitDelay { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
@@ -396,6 +466,7 @@ impl Simulation {
                 Op::Relay { off_val, .. } => *off_val,
                 Op::RateLimiter { initial, .. } => *initial,
                 Op::DiscreteIntegrator { initial, .. } => *initial,
+                Op::Noise { mean, .. } => *mean,
                 _ => 0.0,
             })
             .collect();
@@ -582,8 +653,16 @@ impl Simulation {
                     }
                     self.held[k]
                 }
+                Op::Lookup { xs, ys } => lookup_1d(xs, ys, u(0)),
+                Op::Switch { threshold } => {
+                    if u(1) >= *threshold {
+                        u(0)
+                    } else {
+                        u(2)
+                    }
+                }
                 Op::Scope => 0.0,
-                Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } | Op::DiscreteIntegrator { ts, .. } => {
+                Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } | Op::DiscreteIntegrator { ts, .. } | Op::Noise { ts, .. } => {
                     let ts = *ts;
                     let hit = self.major && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts;
                     if hit {
@@ -593,6 +672,7 @@ impl Simulation {
                             Op::UnitDelay { .. } => self.dstate[k][0],
                             Op::DiscreteLti { sys, .. } => sys.output(&self.dstate[k], uk),
                             Op::DiscreteIntegrator { .. } => self.dstate[k][0],
+                            Op::Noise { mean, amplitude, seed, .. } => mean + amplitude * (2.0 * unit_noise(*seed, k, self.next_hit[k]) - 1.0),
                             _ => 0.0,
                         };
                         self.held[k] = out;
@@ -650,7 +730,10 @@ impl Simulation {
                     name: self.nodes[k].block.name.clone(),
                     signals: vec![Vec::with_capacity(steps + 1); self.nodes[k].inputs.len()],
                     discrete: self.nodes[k].inputs.iter().all(|&(s, _)| {
-                        matches!(self.nodes[s].op, Op::Zoh { .. } | Op::UnitDelay { .. } | Op::DiscreteLti { .. } | Op::DiscreteIntegrator { .. })
+                        matches!(
+                            self.nodes[s].op,
+                            Op::Zoh { .. } | Op::UnitDelay { .. } | Op::DiscreteLti { .. } | Op::DiscreteIntegrator { .. } | Op::Noise { .. }
+                        )
                     }),
                 })
                 .collect(),
@@ -669,7 +752,11 @@ impl Simulation {
             }
             for k in 0..n {
                 // Sampled blocks advance their state at their sample instants.
-                if let Op::Zoh { ts } | Op::UnitDelay { ts, .. } | Op::DiscreteLti { ts, .. } | Op::DiscreteIntegrator { ts, .. } = self.nodes[k].op
+                if let Op::Zoh { ts }
+                | Op::UnitDelay { ts, .. }
+                | Op::DiscreteLti { ts, .. }
+                | Op::DiscreteIntegrator { ts, .. }
+                | Op::Noise { ts, .. } = self.nodes[k].op
                     && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts
                 {
                     let uk = self.nodes[k].inputs.first().map_or(0.0, |&(s, _)| y[s]);
