@@ -801,6 +801,35 @@ impl Canvas {
                     painter.line_segment([c + vec2(x, h * 0.95), c + vec2(x, h * 0.5)], Stroke::new(1.0, pal.accent));
                 }
             }
+            Kind::MovingAverage => {
+                // Scattered samples with the mean line through them.
+                let w = 20.0 * z;
+                let h = 9.0 * z;
+                let ys = [0.6f32, -0.3, 0.4, -0.5, 0.2, -0.1];
+                let step = 2.0 * w / (ys.len() as f32 - 1.0);
+                for (i, yy) in ys.iter().enumerate() {
+                    painter.circle_filled(c + vec2(-w + i as f32 * step, yy * h), 1.6 * z, pal.text_dim);
+                }
+                painter.line_segment([c + vec2(-w, 0.0), c + vec2(w, 0.0)], Stroke::new(2.0, pal.text));
+            }
+            Kind::Rounding => {
+                let sym = match b.param("mode").trim().to_lowercase().as_str() {
+                    "piso" | "floor" | "suelo" => "⌊x⌋",
+                    "techo" | "ceil" => "⌈x⌉",
+                    "truncado" | "trunc" | "truncar" => "[x]",
+                    _ => "⌊x⌉",
+                };
+                text(sym, &FontId::proportional(16.0 * z));
+            }
+            Kind::ZeroCross => {
+                let w = 20.0 * z;
+                let h = 9.0 * z;
+                painter.line_segment([c + vec2(-w, 0.0), c + vec2(w, 0.0)], Stroke::new(1.0, pal.text_dim));
+                let pts: Vec<_> =
+                    (0..=30).map(|i| i as f32 / 30.0).map(|fx| c + vec2(-w + fx * 2.0 * w, -h * (fx * std::f32::consts::TAU).sin())).collect();
+                painter.add(Shape::line(pts, Stroke::new(1.6, pal.text)));
+                painter.line_segment([c + vec2(0.0, -h * 0.7), c + vec2(0.0, h * 0.7)], Stroke::new(1.2, pal.accent));
+            }
         }
     }
 }

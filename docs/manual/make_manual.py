@@ -319,9 +319,10 @@ def build(runner, out_path):
           P("La biblioteca cubre fuentes (incluidos generadores de ruido, de pulsos aleatorios y de barrido de frecuencia), operaciones "
             "matemáticas (ganancia, suma, producto, sesgo, mínimo/máximo y combinación ponderada), bloques continuos (integrador, integrador "
             "con límites, derivada, función de transferencia, PID, retardo fijo y variable, sistema LTI), bloques discretos (retenedor, retardo "
-            "unitario, función de transferencia discreta, integrador y derivada discretos, filtro exponencial y muestreo con disparo) y bloques "
-            "no lineales (saturación, valor absoluto, signo, zona muerta, cuantizador, relé con histéresis, limitador de pendiente, tablas de "
-            "consulta 1-D y 2-D, conmutador, juego mecánico, comparador y operador lógico).", small),
+            "unitario, función de transferencia discreta, integrador y derivada discretos, filtro exponencial, muestreo con disparo y media "
+            "móvil) y bloques no lineales (saturación, valor absoluto, signo, zona muerta, cuantizador, relé con histéresis, limitador de "
+            "pendiente, tablas de consulta 1-D y 2-D, conmutador, juego mecánico, comparador, operador lógico, redondeo y detector de cruce "
+            "por cero).", small),
           table([["Grupo", "Bloque", "Parámetros"]] + [list(b) for b in BLOCKS], [30 * mm, 58 * mm, W - 88 * mm]),
           P("Modelos de ejemplo (menú «Modelo» o pestaña MODELO de la cinta): <font name='Mono'>primer_orden</font>, <font name='Mono'>lazo_pid</font>, "
             "<font name='Mono'>masa_muelle</font> y <font name='Mono'>control_digital</font>.", small),

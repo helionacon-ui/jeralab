@@ -70,6 +70,7 @@ fn preview_kind(kind: Kind) -> Option<&'static str> {
                 | Kind::Comparator
                 | Kind::LogicOp
                 | Kind::TrigHold
+                | Kind::ZeroCross
         ) =>
         {
             None

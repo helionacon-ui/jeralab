@@ -51,6 +51,9 @@ pub enum Kind {
     Chirp,
     Ema,
     TrigHold,
+    MovingAverage,
+    Rounding,
+    ZeroCross,
 }
 
 /// Where a block sits in the palette.
@@ -78,7 +81,7 @@ macro_rules! p {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 45] = [
+    pub const ALL: [Kind; 48] = [
         Kind::Constant,
         Kind::Step,
         Kind::Ramp,
@@ -116,6 +119,8 @@ impl Kind {
         Kind::Backlash,
         Kind::Comparator,
         Kind::LogicOp,
+        Kind::Rounding,
+        Kind::ZeroCross,
         Kind::ZeroOrderHold,
         Kind::UnitDelay,
         Kind::DiscreteTf,
@@ -123,6 +128,7 @@ impl Kind {
         Kind::DiscreteDerivative,
         Kind::Ema,
         Kind::TrigHold,
+        Kind::MovingAverage,
         Kind::Scope,
     ];
 
@@ -173,6 +179,9 @@ impl Kind {
             Kind::Chirp => "Barrido de frecuencia",
             Kind::Ema => "Filtro exponencial",
             Kind::TrigHold => "Muestreo con disparo",
+            Kind::MovingAverage => "Media móvil",
+            Kind::Rounding => "Redondeo",
+            Kind::ZeroCross => "Detector de cruce por cero",
         }
     }
 
@@ -224,6 +233,9 @@ impl Kind {
             Kind::Chirp => "Barrido",
             Kind::Ema => "FiltExp",
             Kind::TrigHold => "Disparo",
+            Kind::MovingAverage => "Media",
+            Kind::Rounding => "Redond",
+            Kind::ZeroCross => "Cruce",
         }
     }
 
@@ -247,7 +259,8 @@ impl Kind {
             | Kind::DiscreteIntegrator
             | Kind::DiscreteDerivative
             | Kind::Ema
-            | Kind::TrigHold => Group::Discrete,
+            | Kind::TrigHold
+            | Kind::MovingAverage => Group::Discrete,
             Kind::Saturation
             | Kind::Abs
             | Kind::Sign
@@ -260,7 +273,9 @@ impl Kind {
             | Kind::Switch
             | Kind::Backlash
             | Kind::Comparator
-            | Kind::LogicOp => Group::Nonlinear,
+            | Kind::LogicOp
+            | Kind::Rounding
+            | Kind::ZeroCross => Group::Nonlinear,
             Kind::Scope => Group::Sinks,
         }
     }
@@ -346,6 +361,9 @@ impl Kind {
             ],
             Kind::Ema => &[p!("alpha", "Factor de suavizado (0..1)", "0.2"), p!("ts", "Periodo de muestreo (s)", "0.1")],
             Kind::TrigHold => &[p!("initial", "Valor inicial", "0")],
+            Kind::MovingAverage => &[p!("window", "Ventana (nº de muestras)", "5"), p!("ts", "Periodo de muestreo (s)", "0.1")],
+            Kind::Rounding => &[p!("mode", "Modo (piso, techo, redondeo, truncado)", "redondeo")],
+            Kind::ZeroCross => &[],
         }
     }
 

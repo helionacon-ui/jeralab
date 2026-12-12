@@ -1213,6 +1213,38 @@ fn ema_smooths_toward_a_constant() {
 }
 
 #[test]
+fn moving_average_fills_to_the_mean() {
+    // Average of a constant 1 over a 5-sample window rises to 1 and holds.
+    let (_t, y) = through(Kind::MovingAverage, &["5", "0.1"], Kind::Constant, &["1"]);
+    assert!(y.iter().all(|v| (0.0..=1.0 + 1e-9).contains(v)), "stays between 0 and the input");
+    assert!(y.windows(2).all(|w| w[1] >= w[0] - 1e-9), "fills up monotonically");
+    assert!((y.last().unwrap_or_else(|| panic!("empty")) - 1.0).abs() < 1e-9, "settles at the mean of the window");
+}
+
+fn round_out(mode: &str, v: &str) -> f64 {
+    through(Kind::Rounding, &[mode], Kind::Constant, &[v]).1[0]
+}
+
+#[test]
+fn rounding_modes_map_to_integers() {
+    assert_eq!(round_out("piso", "2.7"), 2.0);
+    assert_eq!(round_out("techo", "2.3"), 3.0);
+    assert_eq!(round_out("redondeo", "2.4"), 2.0);
+    assert_eq!(round_out("redondeo", "2.6"), 3.0);
+    assert_eq!(round_out("truncado", "-2.7"), -2.0);
+}
+
+#[test]
+fn zero_crossing_pulses_on_sign_change() {
+    // A sine over 10 s crosses zero a few times; each crossing is a brief 1.
+    let (_t, y) = through(Kind::ZeroCross, &[], Kind::Sine, &[]);
+    assert!(y.iter().all(|v| *v == 0.0 || *v == 1.0), "the output is a pulse train of 1s and 0s");
+    let pulses = y.iter().filter(|v| **v == 1.0).count();
+    assert!(pulses >= 2, "a full sine crosses zero at least twice");
+    assert!(pulses < y.len() / 4, "the output is mostly zero (brief pulses)");
+}
+
+#[test]
 fn triggered_hold_captures_on_rising_edge() {
     // A ramp sampled whenever a pulse (period 2 s) rises: a staircase of the ramp at 0, 2, 4…
     let mut d = Diagram::default();

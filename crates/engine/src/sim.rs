@@ -62,6 +62,15 @@ enum Logic {
     Nor,
 }
 
+/// How a rounding block maps its input to an integer.
+#[derive(Clone, Copy)]
+enum Round {
+    Floor,
+    Ceil,
+    Nearest,
+    Trunc,
+}
+
 /// A block with its parameters turned into numbers.
 enum Op {
     Constant(f64),
@@ -215,6 +224,17 @@ enum Op {
     TrigHold {
         initial: f64,
     },
+    /// Average of the last `n` input samples, sampled every `ts`.
+    MovingAverage {
+        n: usize,
+        ts: f64,
+    },
+    /// Rounds the input to an integer by `mode`.
+    Rounding {
+        mode: Round,
+    },
+    /// Gives 1.0 on the step where the input crosses zero, else 0.0.
+    ZeroCross,
     Scope,
     /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
     Zoh {
@@ -574,6 +594,24 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
             (Op::Ema { alpha, ts: sample_time(it, b)? }, 0, true)
         }
         Kind::TrigHold => (Op::TrigHold { initial: scalar_param(it, b, "initial")? }, 0, true),
+        Kind::MovingAverage => {
+            let n = b.param("window").trim().parse::<usize>().unwrap_or(0);
+            if n < 1 {
+                return Err(err(b, "the window must be at least one sample"));
+            }
+            (Op::MovingAverage { n, ts: sample_time(it, b)? }, 0, true)
+        }
+        Kind::Rounding => {
+            let mode = match b.param("mode").trim().to_lowercase().as_str() {
+                "piso" | "floor" | "suelo" => Round::Floor,
+                "techo" | "ceil" => Round::Ceil,
+                "redondeo" | "round" | "redondear" => Round::Nearest,
+                "truncado" | "trunc" | "truncar" => Round::Trunc,
+                _ => return Err(err(b, "the mode must be piso, techo, redondeo or truncado")),
+            };
+            (Op::Rounding { mode }, 0, true)
+        }
+        Kind::ZeroCross => (Op::ZeroCross, 0, true),
         Kind::Scope => (Op::Scope, 0, true),
         Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
         Kind::UnitDelay => (Op::UnitDelay { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
@@ -672,6 +710,8 @@ impl Simulation {
                 Op::DiscreteIntegrator { initial, .. } => vec![*initial],
                 Op::DiscreteDerivative { .. } => vec![0.0],
                 Op::TrigHold { .. } => vec![0.0],
+                Op::MovingAverage { n, .. } => vec![0.0; *n],
+                Op::ZeroCross => vec![0.0],
                 _ => Vec::new(),
             })
             .collect();
@@ -890,6 +930,25 @@ impl Simulation {
                     let phase = if t <= *dur { f0 * t + (f1 - f0) / (2.0 * dur) * t * t } else { dur * (f0 + f1) / 2.0 + f1 * (t - dur) };
                     amp * phase.sin()
                 }
+                Op::Rounding { mode } => {
+                    let x = u(0);
+                    match mode {
+                        Round::Floor => x.floor(),
+                        Round::Ceil => x.ceil(),
+                        Round::Nearest => x.round(),
+                        Round::Trunc => x.trunc(),
+                    }
+                }
+                Op::ZeroCross => {
+                    if self.major {
+                        let prev = self.dstate[k][0];
+                        let cur = u(0);
+                        let crossed = (prev < 0.0 && cur >= 0.0) || (prev > 0.0 && cur <= 0.0);
+                        self.held[k] = if crossed && prev != 0.0 { 1.0 } else { 0.0 };
+                        self.dstate[k][0] = cur;
+                    }
+                    self.held[k]
+                }
                 Op::TrigHold { .. } => {
                     if self.major {
                         let trig = u(1);
@@ -948,6 +1007,7 @@ impl Simulation {
                 | Op::Noise { ts, .. }
                 | Op::RandomPulses { ts, .. }
                 | Op::Ema { ts, .. }
+                | Op::MovingAverage { ts, .. }
                 | Op::DiscreteDerivative { ts } => {
                     let ts = *ts;
                     let hit = self.major && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts;
@@ -967,6 +1027,7 @@ impl Simulation {
                                 }
                             }
                             Op::Ema { alpha, .. } => alpha * uk + (1.0 - alpha) * self.held[k],
+                            Op::MovingAverage { n, .. } => self.dstate[k].iter().sum::<f64>() / *n as f64,
                             Op::DiscreteDerivative { ts } => (uk - self.dstate[k][0]) / ts,
                             _ => 0.0,
                         };
@@ -1040,6 +1101,7 @@ impl Simulation {
                                 | Op::RandomPulses { .. }
                                 | Op::Ema { .. }
                                 | Op::TrigHold { .. }
+                                | Op::MovingAverage { .. }
                                 | Op::DiscreteDerivative { .. }
                         )
                     }),
@@ -1067,6 +1129,7 @@ impl Simulation {
                 | Op::Noise { ts, .. }
                 | Op::RandomPulses { ts, .. }
                 | Op::Ema { ts, .. }
+                | Op::MovingAverage { ts, .. }
                 | Op::DiscreteDerivative { ts } = self.nodes[k].op
                     && t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts
                 {
@@ -1080,6 +1143,11 @@ impl Simulation {
                         }
                         Op::DiscreteIntegrator { .. } => self.dstate[k][0] += ts * uk,
                         Op::DiscreteDerivative { .. } => self.dstate[k][0] = uk,
+                        Op::MovingAverage { .. } => {
+                            let buf = &mut self.dstate[k];
+                            buf.rotate_right(1);
+                            buf[0] = uk;
+                        }
                         _ => {}
                     }
                     while t + 1e-9 * ts.max(1.0) >= self.next_hit[k] as f64 * ts {
