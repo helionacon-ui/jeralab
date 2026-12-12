@@ -27,6 +27,32 @@ pub(crate) struct Preview {
 }
 
 /// What the preview of a kind shows, or None if it has none.
+/// Lowercases and strips Spanish accents, so a search matches regardless of accents or case.
+fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            other => other,
+        })
+        .collect()
+}
+
+/// The display title of a group, as the library shows it.
+fn group_title(g: Group) -> &'static str {
+    GROUPS.iter().find(|(gg, _)| *gg == g).map_or("", |(_, t)| *t)
+}
+
+/// Whether a block matches a search query (already folded): by its name or its group.
+fn matches_query(kind: Kind, folded_query: &str) -> bool {
+    fold(kind.title()).contains(folded_query) || fold(group_title(kind.group())).contains(folded_query)
+}
+
 fn preview_kind(kind: Kind) -> Option<&'static str> {
     match kind.group() {
         Group::Sources => Some("Señal que genera"),
@@ -175,34 +201,64 @@ impl App {
         }
     }
 
+    /// Draws one block row (mini icon + name) and returns its response. No state is touched.
+    fn block_row(ui: &mut egui::Ui, kind: Kind, pal: &theme::Palette) -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kind.title()));
+        let painter = ui.painter_at(rect);
+        let lit = resp.hovered() || resp.has_focus();
+        painter.rect_filled(rect, 5.0, if resp.is_pointer_button_down_on() { pal.header } else { pal.panel });
+        painter.rect_stroke(rect, 5.0, egui::Stroke::new(1.0, if lit { pal.accent } else { pal.header }), egui::StrokeKind::Inside);
+        let mini = egui::Rect::from_min_size(rect.min + egui::vec2(5.0, 5.0), egui::vec2(50.0, 28.0));
+        crate::canvas::kind_symbol(&painter, kind, mini);
+        let text = egui::Rect::from_min_max(egui::pos2(mini.right() + 7.0, rect.top()), rect.max - egui::vec2(4.0, 0.0));
+        let galley = painter.layout(kind.title().to_string(), egui::FontId::proportional(12.5), pal.text, text.width());
+        painter.galley(egui::pos2(text.left(), text.center().y - galley.size().y / 2.0), galley, pal.text);
+        resp
+    }
+
+    /// Adds a block from the library to the canvas and selects it.
+    fn add_from_library(&mut self, kind: Kind, wide: bool) {
+        let pos = self.canvas.spot_for_new(self.canvas_rect);
+        let id = self.diagram.add(kind, pos);
+        self.selected = Some(id);
+        self.say(format!("Añadido «{}». Arrastra de su salida a la entrada de otro bloque para unirlos.", kind.title()), false);
+        if !wide {
+            self.library_open = false;
+        }
+    }
+
     fn library(&mut self, ui: &mut egui::Ui, wide: bool) {
         let pal = theme::palette(false);
-        ui.label(RichText::new("Toca un bloque para añadirlo al modelo.").small().color(pal.text_dim));
-        for (group, title) in GROUPS {
-            ui.add_space(4.0);
-            ui.label(RichText::new(title).strong().color(pal.accent));
-            for kind in Kind::ALL.into_iter().filter(|k| k.group() == group) {
-                // A small drawing of the block, then its name.
-                let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kind.title()));
-                let painter = ui.painter_at(rect);
-                let lit = resp.hovered() || resp.has_focus();
-                painter.rect_filled(rect, 5.0, if resp.is_pointer_button_down_on() { pal.header } else { pal.panel });
-                painter.rect_stroke(rect, 5.0, egui::Stroke::new(1.0, if lit { pal.accent } else { pal.header }), egui::StrokeKind::Inside);
-                let mini = egui::Rect::from_min_size(rect.min + egui::vec2(5.0, 5.0), egui::vec2(50.0, 28.0));
-                crate::canvas::kind_symbol(&painter, kind, mini);
-                let text = egui::Rect::from_min_max(egui::pos2(mini.right() + 7.0, rect.top()), rect.max - egui::vec2(4.0, 0.0));
-                let galley = painter.layout(kind.title().to_string(), egui::FontId::proportional(12.5), pal.text, text.width());
-                painter.galley(egui::pos2(text.left(), text.center().y - galley.size().y / 2.0), galley, pal.text);
-                if resp.clicked() {
-                    let pos = self.canvas.spot_for_new(self.canvas_rect);
-                    let id = self.diagram.add(kind, pos);
-                    self.selected = Some(id);
-                    self.say(format!("Añadido «{}». Arrastra de su salida a la entrada de otro bloque para unirlos.", kind.title()), false);
-                    if !wide {
-                        self.library_open = false;
+        // Search box: filters every group at once.
+        ui.add(egui::TextEdit::singleline(&mut self.library_query).hint_text("Buscar bloque…").desired_width(f32::INFINITY));
+        ui.add_space(4.0);
+        let query = fold(self.library_query.trim());
+        if query.is_empty() {
+            ui.label(RichText::new("Toca un bloque para añadirlo al modelo.").small().color(pal.text_dim));
+            for (group, title) in GROUPS {
+                ui.add_space(4.0);
+                ui.label(RichText::new(title).strong().color(pal.accent));
+                for kind in Kind::ALL.into_iter().filter(|k| k.group() == group) {
+                    if Self::block_row(ui, kind, &pal).clicked() {
+                        self.add_from_library(kind, wide);
                     }
                 }
+            }
+        } else {
+            // A flat list of every block whose name or group matches.
+            ui.add_space(4.0);
+            let mut found = 0;
+            for kind in Kind::ALL {
+                if matches_query(kind, &query) {
+                    found += 1;
+                    if Self::block_row(ui, kind, &pal).clicked() {
+                        self.add_from_library(kind, wide);
+                    }
+                }
+            }
+            if found == 0 {
+                ui.label(RichText::new("Sin resultados.").small().color(pal.text_dim));
             }
         }
     }
@@ -347,6 +403,17 @@ mod tests {
         let mut d = Diagram::default();
         let id = d.add(kind, [0.0, 0.0]);
         d.block(id).cloned().unwrap()
+    }
+
+    #[test]
+    fn library_search_matches_by_name_and_group_without_accents() {
+        // By name, ignoring accents and case.
+        assert!(matches_query(Kind::Noise, &fold("RUIDO")));
+        assert!(matches_query(Kind::MinMax, &fold("maximo")), "folds the accent in «Máximo»");
+        // By group name.
+        assert!(matches_query(Kind::DiscreteIntegrator, &fold("discreto")), "matches its group «Discretos»");
+        // No false positives.
+        assert!(!matches_query(Kind::Constant, &fold("ruido")));
     }
 
     #[test]

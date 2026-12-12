@@ -236,6 +236,7 @@ pub struct App {
     pub(crate) undo_stack: Vec<Diagram>,
     pub(crate) redo_stack: Vec<Diagram>,
     pub(crate) library_open: bool,
+    pub(crate) library_query: String,
     pub(crate) canvas_rect: egui::Rect,
     pub(crate) preview: Option<model::Preview>,
     // Figures and scopes.
@@ -320,6 +321,7 @@ impl App {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             library_open: false,
+            library_query: String::new(),
             canvas_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0)),
             preview: None,
             open_plots: Vec::new(),
