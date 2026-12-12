@@ -18,8 +18,26 @@ adb install -r "$apk" || exit 1
 # Files go to the app's own folder (Android/data/<pkg>/files/JeraMath): no permission needed.
 adb shell settings put system accelerometer_rotation 0
 adb logcat -c
-adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null
-sleep 25
+
+# Bring the app up and wait until its process is alive. A freshly-booted emulator under
+# swiftshader can need a couple of tries before the app sticks, so retry rather than trust a
+# single launch and a fixed sleep: this is what used to make the smoke test flaky.
+launch() {
+  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  for _ in $(seq 1 20); do
+    adb shell pidof "$pkg" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+adb wait-for-device
+sleep 5
+for attempt in 1 2 3; do
+  launch && break
+  echo "launch attempt $attempt: app not up yet, retrying" >&2
+  adb shell am force-stop "$pkg" >/dev/null 2>&1
+  sleep 3
+done
 
 size() { # width height, as the screen is turned now
   adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | head -1 | sed 's/cur=//; s/x/ /'
@@ -63,6 +81,9 @@ while read -r cmd a b c d rest <&3; do
     *) echo "unknown step: $cmd" >&2 ;;
   esac
 done 3< "$steps"
+
+# If a step happened to background the app, give it one more launch before judging.
+adb shell pidof "$pkg" >/dev/null 2>&1 || launch || true
 
 {
   echo "profile: $profile"
