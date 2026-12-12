@@ -40,6 +40,28 @@ fn err(block: &Block, message: impl Into<String>) -> SimError {
     SimError { block: Some(block.id), message: format!("{}: {}", block.name, message.into()) }
 }
 
+/// The relation a comparator tests between its two inputs.
+#[derive(Clone, Copy)]
+enum Rel {
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    Eq,
+    Ne,
+}
+
+/// The boolean function a logic block applies to its inputs (nonzero means true).
+#[derive(Clone, Copy)]
+enum Logic {
+    And,
+    Or,
+    Not,
+    Xor,
+    Nand,
+    Nor,
+}
+
 /// A block with its parameters turned into numbers.
 enum Op {
     Constant(f64),
@@ -161,6 +183,21 @@ enum Op {
     VarDelay {
         max: f64,
         initial: f64,
+    },
+    /// Integrator whose output is clamped to `[lo, hi]`, with anti-windup (stops integrating
+    /// outward at a limit).
+    LimitedIntegrator {
+        x0: f64,
+        lo: f64,
+        hi: f64,
+    },
+    /// Compares its two inputs, giving 1.0 or 0.0.
+    Comparator {
+        rel: Rel,
+    },
+    /// A boolean function of its inputs (nonzero means true), giving 1.0 or 0.0.
+    LogicGate {
+        op: Logic,
     },
     Scope,
     /// Sampled blocks: they act at multiples of `ts` and hold their output in between.
@@ -474,6 +511,38 @@ fn compile(it: &mut Interp, b: &Block) -> Result<(Op, usize, bool), SimError> {
             }
             (Op::VarDelay { max, initial: scalar_param(it, b, "initial")? }, 0, false)
         }
+        Kind::LimitedIntegrator => {
+            let lo = scalar_param(it, b, "lower")?;
+            let hi = scalar_param(it, b, "upper")?;
+            if lo >= hi {
+                return Err(err(b, "the lower limit must be below the upper limit"));
+            }
+            (Op::LimitedIntegrator { x0: scalar_param(it, b, "initial")?, lo, hi }, 1, false)
+        }
+        Kind::Comparator => {
+            let rel = match b.param("op").trim() {
+                ">" => Rel::Gt,
+                ">=" | "≥" => Rel::Ge,
+                "<" => Rel::Lt,
+                "<=" | "≤" => Rel::Le,
+                "==" | "=" => Rel::Eq,
+                "!=" | "≠" | "~=" => Rel::Ne,
+                _ => return Err(err(b, "the relation must be >, >=, <, <=, == or !=")),
+            };
+            (Op::Comparator { rel }, 0, true)
+        }
+        Kind::LogicOp => {
+            let op = match b.param("op").trim().to_lowercase().as_str() {
+                "and" | "y" => Logic::And,
+                "or" | "o" => Logic::Or,
+                "not" | "no" => Logic::Not,
+                "xor" => Logic::Xor,
+                "nand" => Logic::Nand,
+                "nor" => Logic::Nor,
+                _ => return Err(err(b, "the operation must be and, or, not, xor, nand or nor")),
+            };
+            (Op::LogicGate { op }, 0, true)
+        }
         Kind::Scope => (Op::Scope, 0, true),
         Kind::ZeroOrderHold => (Op::Zoh { ts: sample_time(it, b)? }, 0, true),
         Kind::UnitDelay => (Op::UnitDelay { ts: sample_time(it, b)?, initial: scalar_param(it, b, "initial")? }, 0, false),
@@ -645,6 +714,9 @@ impl Simulation {
             if let Op::Integrator { x0 } = node.op {
                 x[node.state_at] = x0;
             }
+            if let Op::LimitedIntegrator { x0, lo, hi } = node.op {
+                x[node.state_at] = x0.clamp(lo, hi);
+            }
         }
         x
     }
@@ -781,6 +853,32 @@ impl Simulation {
                 Op::WeightedSum { weights } => weights.iter().enumerate().map(|(i, w)| w * u(i)).sum(),
                 Op::Lookup2D { xs, ys, z } => lookup_2d(xs, ys, z, u(0), u(1)),
                 Op::VarDelay { max, initial } => self.delayed(k, t, u(1).clamp(0.0, *max), *initial),
+                Op::LimitedIntegrator { lo, hi, .. } => x0[0].clamp(*lo, *hi),
+                Op::Comparator { rel } => {
+                    let (a, b) = (u(0), u(1));
+                    let hit = match rel {
+                        Rel::Gt => a > b,
+                        Rel::Ge => a >= b,
+                        Rel::Lt => a < b,
+                        Rel::Le => a <= b,
+                        Rel::Eq => a == b,
+                        Rel::Ne => a != b,
+                    };
+                    if hit { 1.0 } else { 0.0 }
+                }
+                Op::LogicGate { op } => {
+                    let n = node.inputs.len().max(1);
+                    let on = |i: usize| u(i) != 0.0;
+                    let r = match op {
+                        Logic::And => (0..n).all(on),
+                        Logic::Or => (0..n).any(on),
+                        Logic::Not => !on(0),
+                        Logic::Xor => (0..n).filter(|&i| on(i)).count() % 2 == 1,
+                        Logic::Nand => !(0..n).all(on),
+                        Logic::Nor => !(0..n).any(on),
+                    };
+                    if r { 1.0 } else { 0.0 }
+                }
                 Op::Backlash { half, .. } => {
                     if self.major {
                         let x = u(0);
@@ -844,6 +942,11 @@ impl Simulation {
             let u = node.inputs.first().map_or(0.0, |&(s, _)| y[s]);
             match &node.op {
                 Op::Integrator { .. } => dx[node.state_at] = u,
+                Op::LimitedIntegrator { lo, hi, .. } => {
+                    let s = x[node.state_at];
+                    // Anti-windup: don't integrate further once the state is pushing past a limit.
+                    dx[node.state_at] = if (s >= *hi && u > 0.0) || (s <= *lo && u < 0.0) { 0.0 } else { u };
+                }
                 Op::Lti(sys) => {
                     let r = node.state_at..node.state_at + node.states;
                     sys.derivative(&x[r.clone()], u, &mut dx[r]);

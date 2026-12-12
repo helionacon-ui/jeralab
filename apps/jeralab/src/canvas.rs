@@ -743,6 +743,24 @@ impl Canvas {
                 painter.add(Shape::line(pts, Stroke::new(1.8, pal.text)));
             }
             Kind::VarDelay => text("τ(t)", font),
+            Kind::LimitedIntegrator => {
+                text("1/s", &FontId::proportional(16.0 * z));
+                let w = 16.0 * z;
+                painter.line_segment([c + vec2(-w, -13.0 * z), c + vec2(w, -13.0 * z)], Stroke::new(1.4, pal.text_dim));
+                painter.line_segment([c + vec2(-w, 13.0 * z), c + vec2(w, 13.0 * z)], Stroke::new(1.4, pal.text_dim));
+            }
+            Kind::Comparator => {
+                let sym = match b.param("op").trim() {
+                    ">=" | "≥" => "≥",
+                    "<" => "<",
+                    "<=" | "≤" => "≤",
+                    "==" | "=" => "=",
+                    "!=" | "≠" | "~=" => "≠",
+                    _ => ">",
+                };
+                text(&format!("a {sym} b"), &FontId::proportional(14.0 * z));
+            }
+            Kind::LogicOp => text(&b.param("op").trim().to_uppercase(), &FontId::proportional(15.0 * z)),
         }
     }
 }

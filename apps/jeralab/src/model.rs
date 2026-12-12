@@ -59,7 +59,16 @@ fn preview_kind(kind: Kind) -> Option<&'static str> {
         Group::Sinks => None,
         _ if matches!(
             kind,
-            Kind::Sum | Kind::Product | Kind::Function | Kind::MinMax | Kind::Switch | Kind::WeightedSum | Kind::Lookup2D | Kind::VarDelay
+            Kind::Sum
+                | Kind::Product
+                | Kind::Function
+                | Kind::MinMax
+                | Kind::Switch
+                | Kind::WeightedSum
+                | Kind::Lookup2D
+                | Kind::VarDelay
+                | Kind::Comparator
+                | Kind::LogicOp
         ) =>
         {
             None

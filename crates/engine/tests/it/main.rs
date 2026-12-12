@@ -1119,3 +1119,69 @@ fn variable_delay_shifts_by_the_control() {
         }
     }
 }
+
+#[test]
+fn limited_integrator_stops_at_the_limit() {
+    // Integrating a constant 1 with upper limit 2: it ramps to 2 and holds (anti-windup).
+    let (t, y) = through(Kind::LimitedIntegrator, &["0", "-1", "2"], Kind::Constant, &["1"]);
+    assert!(y.iter().all(|v| *v <= 2.0 + 1e-6), "never past the upper limit");
+    assert!(y.windows(2).all(|w| w[1] >= w[0] - 1e-9), "rises monotonically for a positive input");
+    assert!((at(&t, &y, 1.0) - 1.0).abs() < 0.02, "at t = 1 the integral of 1 is about 1");
+    assert!((y.last().unwrap_or_else(|| panic!("empty")) - 2.0).abs() < 1e-6, "it settles exactly at the limit");
+}
+
+#[test]
+fn comparator_outputs_one_or_zero() {
+    // A unit-slope ramp (input = t) on port 0 compared with a constant 5 on port 1 using '>'.
+    let mut d = Diagram::default();
+    let r = d.add(Kind::Ramp, [0.0, 0.0]);
+    let thr = d.add(Kind::Constant, [0.0, 100.0]);
+    let cmp = d.add(Kind::Comparator, [150.0, 0.0]);
+    let sc = d.add(Kind::Scope, [280.0, 0.0]);
+    if let Some(b) = d.block_mut(thr) {
+        b.params = vec!["5".into()];
+    }
+    if let Some(b) = d.block_mut(cmp) {
+        b.params = vec![">".into()];
+    }
+    d.connect(Port { block: r, port: 0 }, Port { block: cmp, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: thr, port: 0 }, Port { block: cmp, port: 1 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: cmp, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = first_scope(&d);
+    assert!(y.iter().all(|v| *v == 0.0 || *v == 1.0), "the output is 1 or 0");
+    for (ti, yi) in t.iter().zip(&y) {
+        if *ti < 4.5 {
+            assert!(*yi == 0.0, "below the threshold the comparator is 0");
+        } else if *ti > 5.5 {
+            assert!(*yi == 1.0, "above the threshold it is 1");
+        }
+    }
+}
+
+fn logic_out(op: &str, inputs: &[&str]) -> f64 {
+    let mut d = Diagram::default();
+    let g = d.add(Kind::LogicOp, [150.0, 0.0]);
+    let sc = d.add(Kind::Scope, [280.0, 0.0]);
+    if let Some(b) = d.block_mut(g) {
+        b.params = vec![op.into(), inputs.len().to_string()];
+    }
+    for (i, v) in inputs.iter().enumerate() {
+        let c = d.add(Kind::Constant, [0.0, i as f32 * 60.0]);
+        if let Some(b) = d.block_mut(c) {
+            b.params = vec![(*v).into()];
+        }
+        d.connect(Port { block: c, port: 0 }, Port { block: g, port: i }).unwrap_or_else(|e| panic!("{e}"));
+    }
+    d.connect(Port { block: g, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    first_scope(&d).1[0]
+}
+
+#[test]
+fn logic_gate_computes_booleans() {
+    assert_eq!(logic_out("and", &["1", "0"]), 0.0);
+    assert_eq!(logic_out("and", &["1", "1"]), 1.0);
+    assert_eq!(logic_out("or", &["1", "0"]), 1.0);
+    assert_eq!(logic_out("nor", &["0", "0"]), 1.0);
+    assert_eq!(logic_out("not", &["1"]), 0.0);
+    assert_eq!(logic_out("xor", &["1", "1"]), 0.0);
+}
