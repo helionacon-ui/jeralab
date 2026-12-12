@@ -340,7 +340,7 @@ def build(runner, out_path):
                           ["Modo «Zoom»", "Arrastra una caja para acercarte a esa región."],
                           ["Modo «Cursor»", "Toca un punto para fijar un cursor con su valor."],
                           ["Doble toque o «Encajar»", "Vuelve a mostrarlo todo."],
-                          ["«Ajustes»", "Colores, grosor, límites, escala, rejilla y título."],
+                          ["«Ajustes»", "Por línea: color, grosor, nombre, puntos (marcadores) y guiones; y límites, escala, rejilla, título y etiquetas de los ejes."],
                           ["«Guardar PNG»", "Guarda la figura como imagen en «exportados»."],
                           ["«Simular» (osciloscopios)", "Repite la simulación."]], [36 * mm, W - 66 * mm - 36 * mm]),
                    Spacer(1, 6),

@@ -22,6 +22,10 @@ pub(crate) struct LineSettings {
     pub width: Option<f32>,
     pub name: Option<String>,
     pub hidden: bool,
+    /// Draw a marker at each data point (MATLAB's point display).
+    pub marker: bool,
+    /// Draw the line dashed instead of solid.
+    pub dashed: bool,
 }
 
 /// A manual range of one axis, as typed.
@@ -86,6 +90,12 @@ pub(crate) fn styled(fig: &Figure, s: &PlotSettings) -> Figure {
                 }
                 if let Some(n) = set.name.as_ref().filter(|n| !n.trim().is_empty()) {
                     line.label = Some(n.clone());
+                }
+                if set.marker {
+                    line.marker = line.marker.or(Some('o'));
+                }
+                if set.dashed {
+                    line.dashed = true;
                 }
             }
             kept.push(line);
@@ -525,8 +535,8 @@ fn settings_ui(ui: &mut egui::Ui, set: &mut PlotSettings, source: &Figure) {
         set.lines.resize(lines.len(), LineSettings::default());
     }
     ui.label(RichText::new("Líneas").strong());
-    egui::Grid::new("lines").num_columns(5).spacing([10.0, 6.0]).show(ui, |ui| {
-        for h in ["Ver", "Color", "Grosor", "Nombre"] {
+    egui::Grid::new("lines").num_columns(6).spacing([10.0, 6.0]).show(ui, |ui| {
+        for h in ["Ver", "Color", "Grosor", "Nombre", "Puntos", "Guiones"] {
             ui.label(RichText::new(h).small());
         }
         ui.end_row();
@@ -548,6 +558,8 @@ fn settings_ui(ui: &mut egui::Ui, set: &mut PlotSettings, source: &Figure) {
             if ui.add_sized([120.0, 22.0], egui::TextEdit::singleline(&mut n)).changed() {
                 line.name = Some(n);
             }
+            ui.checkbox(&mut line.marker, "").on_hover_text("Marcador en cada punto");
+            ui.checkbox(&mut line.dashed, "").on_hover_text("Línea discontinua");
             ui.end_row();
         }
     });
