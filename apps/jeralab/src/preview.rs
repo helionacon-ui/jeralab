@@ -1,6 +1,12 @@
 //! The Android UI in a desktop window, sized like a device:
 //! `cargo run -p jeralab --bin jeralab-preview -- --device a54` (or `tab`, or nothing).
+//! This desktop preview does not exist on the web (WASM) target; there the browser
+//! entry point in `web.rs` runs the app instead, so this bin compiles to nothing.
 
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
     #[cfg(not(target_os = "android"))]
     env_logger::init();
@@ -27,13 +33,16 @@ fn main() -> eframe::Result<()> {
 
 /// Pretends system bars and an on-screen keyboard: `JERALAB_INSETS=top,bottom` in points,
 /// and the keyboard (300 points) while a text field has the focus if `JERALAB_KEYBOARD` is set.
+#[cfg(not(target_arch = "wasm32"))]
 struct Bars {
     size: [f32; 2],
     ppp: f32,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 static KEYBOARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl jeralab::Platform for Bars {
     fn content_rect(&self) -> Option<[i32; 4]> {
         let insets = std::env::var("JERALAB_INSETS").ok()?;
@@ -72,7 +81,7 @@ impl jeralab::Platform for Bars {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
 fn downloads_dir() -> std::path::PathBuf {
     std::env::var_os("JERALAB_DOWNLOADS")
         .map(std::path::PathBuf::from)
