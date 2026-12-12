@@ -236,6 +236,7 @@ def build(runner, out_path):
             "(script) o un <font name='Mono'>.ocd.json</font> (modelo) desde el dispositivo o el PC; <b>Guardar</b> lo descarga "
             "a la carpeta de descargas del navegador. No hay carpeta propia en el dispositivo como en Android, así que lo que "
             "no descargues no se conserva al cerrar."),
+          P("Este mismo manual se descarga desde <b>Ayuda &gt; Descargar manual (PDF)</b>."),
           table([["", "Android (APK)", "Navegador (web)"],
                  ["Comandos, scripts y modelos", "Sí", "Sí"],
                  ["Gráficas y simulación de bloques", "Sí", "Sí"],
