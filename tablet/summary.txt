@@ -1,0 +1,11 @@
+profile: tablet
+Physical size: 2560x1600
+Physical density: 320
+android: 14
+keyboard: com.android.inputmethod.latin/.LatinIME
+app: running
+files:
+total 24
+drwxrws--- 3 u0_a141 ext_data_rw 4096 2026-12-12 11:11 .
+drwxrws--- 3 u0_a141 ext_data_rw 4096 2026-12-12 11:10 ..
+drwxrws--- 2 u0_a141 ext_data_rw 4096 2026-12-12 11:11 diagramas
