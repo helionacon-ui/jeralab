@@ -1226,6 +1226,31 @@ fn round_out(mode: &str, v: &str) -> f64 {
 }
 
 #[test]
+fn every_block_is_traced_for_the_inspector() {
+    let mut d = Diagram::default();
+    let c = d.add(Kind::Constant, [0.0, 0.0]);
+    let g = d.add(Kind::Gain, [100.0, 0.0]);
+    let sc = d.add(Kind::Scope, [200.0, 0.0]);
+    if let Some(b) = d.block_mut(c) {
+        b.params = vec!["3".into()];
+    }
+    if let Some(b) = d.block_mut(g) {
+        b.params = vec!["2".into()];
+    }
+    d.connect(Port { block: c, port: 0 }, Port { block: g, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    d.connect(Port { block: g, port: 0 }, Port { block: sc, port: 0 }).unwrap_or_else(|e| panic!("{e}"));
+    let mut it = Interp::new();
+    let res = sim::simulate(&d, &mut it).unwrap_or_else(|e| panic!("{e}"));
+    // Scopes are not traced; the constant and the gain are.
+    assert_eq!(res.traces.len(), 2, "the two non-scope blocks are traced");
+    let gain = res.traces.iter().find(|tr| tr.block == g).unwrap_or_else(|| panic!("gain trace"));
+    assert!(gain.values.iter().all(|v| (*v - 6.0).abs() < 1e-9), "the gain outputs 2·3 = 6");
+    let konst = res.traces.iter().find(|tr| tr.block == c).unwrap_or_else(|| panic!("constant trace"));
+    assert!(konst.values.iter().all(|v| (*v - 3.0).abs() < 1e-9), "the constant outputs 3");
+    assert_eq!(gain.values.len(), res.t.len(), "one value per recorded step");
+}
+
+#[test]
 fn rounding_modes_map_to_integers() {
     assert_eq!(round_out("piso", "2.7"), 2.0);
     assert_eq!(round_out("techo", "2.3"), 3.0);

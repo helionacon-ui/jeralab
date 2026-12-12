@@ -17,10 +17,20 @@ pub struct ScopeTrace {
     pub discrete: bool,
 }
 
+/// The output of one block over the whole run, for the signal inspector.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockTrace {
+    pub block: u32,
+    pub name: String,
+    pub values: Vec<f64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SimResult {
     pub t: Vec<f64>,
     pub scopes: Vec<ScopeTrace>,
+    /// Every non-scope block's output over time, in block order.
+    pub traces: Vec<BlockTrace>,
 }
 
 /// A simulation error, tied to the block it is about when there is one (for the editor to mark).
@@ -1107,7 +1117,14 @@ impl Simulation {
                     }),
                 })
                 .collect(),
+            traces: Vec::new(),
         };
+        // Every block but the scopes is traced for the signal inspector, in block order.
+        let traced: Vec<usize> = (0..n).filter(|&k| !matches!(self.nodes[k].op, Op::Scope)).collect();
+        result.traces = traced
+            .iter()
+            .map(|&k| BlockTrace { block: self.nodes[k].block.id, name: self.nodes[k].block.name.clone(), values: Vec::with_capacity(steps + 1) })
+            .collect();
         for i in 0..=steps {
             let t = i as f64 * h;
             self.major = true;
@@ -1119,6 +1136,9 @@ impl Simulation {
                 for (j, &(src, _)) in self.nodes[k].inputs.iter().enumerate() {
                     result.scopes[s].signals[j].push(y[src]);
                 }
+            }
+            for (ti, &k) in traced.iter().enumerate() {
+                result.traces[ti].values.push(y[k]);
             }
             for k in 0..n {
                 // Sampled blocks advance their state at their sample instants.

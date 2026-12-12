@@ -140,6 +140,8 @@ pub(crate) enum Dialog {
     ConfirmNewModel,
     Help,
     Settings,
+    /// The signal inspector: a table of every block's output after a simulation.
+    Inspector,
     /// The full command reference, inside the app: the current search text.
     Reference {
         query: String,
@@ -1133,6 +1135,10 @@ impl App {
                             next = Some(Dialog::Examples { subject: 0, example: 0 });
                             swap = true;
                         }
+                        if ui.button("Inspector de señales").on_hover_text("Tabla con la señal de cada bloque tras simular").clicked() {
+                            next = Some(Dialog::Inspector);
+                            swap = true;
+                        }
                         if ui.button("Cerrar").clicked() {
                             keep = false;
                         }
@@ -1207,6 +1213,48 @@ impl App {
                         }
                     });
                     next = Some(Dialog::Reference { query: q });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Volver a Ayuda").clicked() {
+                            next = Some(Dialog::Help);
+                            swap = true;
+                        }
+                        if ui.button("Cerrar").clicked() {
+                            keep = false;
+                        }
+                    });
+                }
+                Dialog::Inspector => {
+                    let pal = theme::palette(false);
+                    ui.heading("Inspector de señales");
+                    match &self.sim {
+                        Some(res) if !res.traces.is_empty() => {
+                            ui.label(egui::RichText::new("Salida de cada bloque tras la última simulación.").small().color(pal.text_dim));
+                            egui::ScrollArea::vertical().max_height(420.0).auto_shrink([false, false]).show(ui, |ui| {
+                                egui::Grid::new("inspector").striped(true).num_columns(5).spacing([12.0, 4.0]).show(ui, |ui| {
+                                    for h in ["Bloque", "mín", "máx", "final", "señal"] {
+                                        ui.label(egui::RichText::new(h).strong().small().color(pal.text_dim));
+                                    }
+                                    ui.end_row();
+                                    for tr in &res.traces {
+                                        let (mn, mx) = tr.values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(*v), b.max(*v)));
+                                        let last = tr.values.last().copied().unwrap_or(0.0);
+                                        let fmt = |v: f64| if v.is_finite() { format!("{v:.3}") } else { "—".to_string() };
+                                        ui.label(egui::RichText::new(&tr.name).color(pal.text));
+                                        ui.label(egui::RichText::new(fmt(mn)).monospace().size(12.0).color(pal.text));
+                                        ui.label(egui::RichText::new(fmt(mx)).monospace().size(12.0).color(pal.text));
+                                        ui.label(egui::RichText::new(fmt(last)).monospace().size(12.0).color(pal.text));
+                                        let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 20.0), egui::Sense::hover());
+                                        sparkline(&ui.painter_at(rect), rect, &tr.values, mn, mx, &pal);
+                                        ui.end_row();
+                                    }
+                                });
+                            });
+                        }
+                        _ => {
+                            ui.label("Simula el modelo (pestaña MODELO → «Simular») para ver aquí la señal de cada bloque.");
+                        }
+                    }
                     ui.separator();
                     ui.horizontal(|ui| {
                         if ui.button("Volver a Ayuda").clicked() {
@@ -1314,6 +1362,25 @@ Tus scripts (.m), modelos (.ocd.json) y resultados (.csv) se guardan en la carpe
 • Para ABRIR un .m que tienes en el teléfono o el PC: en el gestor de archivos, mantén pulsado el .m y elige «Abrir con» → JeraMath. Así se abre sin pedir ningún permiso (es lo que Play acepta). Android no deja que la app lea sola los archivos que creaste tú, por eso se abren así.";
 
 /// Insets in points from the content rect the system bars leave (pixels).
+/// A tiny line plot of a signal inside `rect`, scaled to the `[lo, hi]` range.
+fn sparkline(painter: &egui::Painter, rect: egui::Rect, values: &[f64], lo: f64, hi: f64, pal: &theme::Palette) {
+    if values.len() < 2 || !lo.is_finite() || !hi.is_finite() {
+        return;
+    }
+    let span = (hi - lo).abs().max(1e-9);
+    let n = values.len();
+    let step = (n / rect.width().max(2.0) as usize).max(1);
+    let pts: Vec<egui::Pos2> = (0..n)
+        .step_by(step)
+        .map(|i| {
+            let fx = i as f32 / (n - 1) as f32;
+            let fy = ((values[i] - lo) / span) as f32;
+            egui::pos2(rect.left() + fx * rect.width(), rect.bottom() - fy * rect.height())
+        })
+        .collect();
+    painter.add(egui::Shape::line(pts, egui::Stroke::new(1.2, pal.accent)));
+}
+
 fn insets(rect: [i32; 4], screen_px: [f32; 2], ppp: f32) -> [f32; 4] {
     let [l, t, r, b] = rect;
     let ppp = ppp.max(0.1);

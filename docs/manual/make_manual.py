@@ -304,6 +304,7 @@ def build(runner, out_path):
                  ["Borrar un bloque", "Seleccionarlo y pulsar «Eliminar», o desde su ventana de parámetros."],
                  ["Simular", "«Simular», con el tiempo final y el paso de la barra. La simulación es de paso fijo (Runge-Kutta de orden 4)."],
                  ["Ver una señal", "Tocar un osciloscopio: simula si hace falta y abre su gráfica. Dentro del bloque se ve una miniatura."],
+                 ["Inspeccionar todas las señales", "Tras simular, Ayuda → «Inspector de señales»: una tabla con el mínimo, el máximo, el valor final y una miniatura de la salida de cada bloque."],
                  ["Guardar y exportar", "Menú «Modelo»: guardar, abrir, ejemplos y exportar los resultados a CSV."]],
                 [44 * mm, W - 44 * mm]),
           Spacer(1, 6),
