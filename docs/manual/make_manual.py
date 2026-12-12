@@ -291,9 +291,12 @@ def build(runner, out_path):
 
     # ----- 3 -----
     s += [P("3. Modelos de bloques", h1),
-          P("La pestaña MODELO es un editor de diagramas de bloques con simulación. A la izquierda está la biblioteca; el resto es el lienzo."),
+          P("La pestaña MODELO es un editor de diagramas de bloques con simulación. A la izquierda está la biblioteca; el resto es el lienzo. "
+            "La biblioteca tiene arriba un <b>buscador</b>: escribe parte del nombre de un bloque o de su grupo (sin preocuparte por "
+            "acentos ni mayúsculas) y se filtran todos los grupos a la vez; déjalo vacío para ver la biblioteca por grupos."),
           picture("osciloscopio.png", W), Spacer(1, 5),
           table([["Quiero…", "Cómo"],
+                 ["Buscar un bloque", "Escribir en «Buscar bloque…» de la biblioteca: filtra por nombre y por grupo (p. ej. «ruido», «discreto», «relé»)."],
                  ["Añadir un bloque", "Tocarlo en la biblioteca."],
                  ["Moverlo", "Arrastrarlo. Arrastrar el fondo desplaza el lienzo; pellizcar amplía. «Encajar» lo centra todo."],
                  ["Unir dos bloques", "Arrastrar desde la salida de uno hasta la entrada de otro, o tocar la salida y después el bloque destino. Una entrada sin conectar se ve en rojo."],
@@ -313,6 +316,11 @@ def build(runner, out_path):
                    P("Tras simular, el tiempo queda en la variable <font name='Mono'>t_sim</font> y cada osciloscopio en una matriz con su nombre.")]]],
                 colWidths=[54 * mm, W - 54 * mm], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (1, 0), (1, 0), 10)])),
           P("Bloques disponibles", h2),
+          P("La biblioteca cubre fuentes (incluido un generador de ruido reproducible), operaciones matemáticas (ganancia, suma, producto, "
+            "sesgo, mínimo/máximo y combinación ponderada), bloques continuos (integrador, derivada, función de transferencia, PID, retardo, "
+            "sistema LTI), bloques discretos (retenedor, retardo unitario, función de transferencia discreta, integrador y derivada discretos) "
+            "y bloques no lineales (saturación, valor absoluto, signo, zona muerta, cuantizador, relé con histéresis, limitador de pendiente, "
+            "tabla de consulta, conmutador y juego mecánico).", small),
           table([["Grupo", "Bloque", "Parámetros"]] + [list(b) for b in BLOCKS], [30 * mm, 58 * mm, W - 88 * mm]),
           P("Modelos de ejemplo (menú «Modelo» o pestaña MODELO de la cinta): <font name='Mono'>primer_orden</font>, <font name='Mono'>lazo_pid</font>, "
             "<font name='Mono'>masa_muelle</font> y <font name='Mono'>control_digital</font>.", small),
