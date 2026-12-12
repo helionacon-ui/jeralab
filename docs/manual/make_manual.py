@@ -232,10 +232,16 @@ def build(runner, out_path):
           P("La misma aplicación está también en la web, sin instalar nada: es el mismo programa compilado a WebAssembly. "
             "Abre <font name='Mono'>helionacon-ui.github.io/jeralab</font> en Safari o Chrome. En iPhone o iPad, con "
             "<b>Compartir &gt; Añadir a pantalla de inicio</b> queda como un icono y se abre a pantalla completa, igual que una app."),
+          P("Para mover archivos en la web: <b>Abrir</b> abre el selector del navegador y sube un <font name='Mono'>.m</font> "
+            "(script) o un <font name='Mono'>.ocd.json</font> (modelo) desde el dispositivo o el PC; <b>Guardar</b> lo descarga "
+            "a la carpeta de descargas del navegador. No hay carpeta propia en el dispositivo como en Android, así que lo que "
+            "no descargues no se conserva al cerrar."),
           table([["", "Android (APK)", "Navegador (web)"],
-                 ["Ventana de comandos, scripts y modelos", "Sí", "Sí"],
+                 ["Comandos, scripts y modelos", "Sí", "Sí"],
                  ["Gráficas y simulación de bloques", "Sí", "Sí"],
-                 ["Guardar scripts y modelos en el dispositivo", "Sí", "No: se trabaja en memoria; para conservar archivos, usa la versión de Android"]],
+                 ["Subir un script o modelo desde el dispositivo", "«Abrir con»", "Sí, con «Abrir»"],
+                 ["Descargar scripts, modelos y PNG", "Sí", "Sí (descarga del navegador)"],
+                 ["Carpeta propia que guarda sola en el dispositivo", "Sí", "No: lo que no descargues no se conserva"]],
                 [W - 86 * mm, 30 * mm, 56 * mm]),
           P("La pantalla en una tableta", h2),
           picture("escritorio.png", W),
