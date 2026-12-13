@@ -705,6 +705,131 @@ pub(crate) const SUBJECTS: &[Subject] = &[
         ],
     },
     Subject {
+        name: "Electrotecnia y máquinas",
+        about: "Potencia en alterna, fasores, sistemas trifásicos y ensayos del transformador. Para Electrotecnia.",
+        examples: &[
+            Example {
+                title: "Potencia en alterna",
+                lines: &[
+                    ("V = 230; I = 10; fi = 30;", "tensión, corriente y desfase (grados)"),
+                    ("P = V*I*cosd(fi)", "potencia activa (W)"),
+                    ("Q = V*I*sind(fi)", "potencia reactiva (VAr)"),
+                    ("S = V*I", "potencia aparente (VA)"),
+                    ("fp = cosd(fi)", "factor de potencia"),
+                ],
+            },
+            Example {
+                title: "Fasores (números complejos)",
+                lines: &[
+                    ("Z = 3 + 4i", "impedancia R + jX"),
+                    ("abs(Z), angle(Z)*180/pi", "módulo y fase (grados)"),
+                    ("V = 230; I = V/Z", "corriente fasorial"),
+                    ("abs(I), angle(I)*180/pi", "módulo y fase de la corriente"),
+                ],
+            },
+            Example {
+                title: "Sistema trifásico equilibrado",
+                lines: &[
+                    ("Vl = 400; Vf = Vl/sqrt(3)", "tensión de línea y de fase (estrella)"),
+                    ("Il = 15; fi = 25;", "corriente de línea y desfase"),
+                    ("P = sqrt(3)*Vl*Il*cosd(fi)", "potencia activa trifásica (W)"),
+                ],
+            },
+            Example {
+                title: "Transformador: ensayos",
+                lines: &[
+                    ("V1=230; V2=24; rt = V1/V2", "relación de transformación"),
+                    ("Pcu=120; In=10; Rcc=Pcu/In^2", "cortocircuito: resistencia equivalente"),
+                    ("Pfe=60; V0=230; I0=0.5; cosf0=Pfe/(V0*I0)", "vacío: factor de potencia"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Transmisión del calor",
+        about: "Conducción, convección y radiación, resistencias térmicas e intercambiadores. Para Transmisión del calor.",
+        examples: &[
+            Example {
+                title: "Los tres modos",
+                lines: &[
+                    ("k=50; A=2; e=0.01; dT=100; Qcond=k*A*dT/e", "conducción por una placa (W)"),
+                    ("h=25; Qconv=h*A*dT", "convección (W)"),
+                    ("sigma=5.67e-8; eps=0.9; T1=400; T2=300; Qrad=eps*sigma*A*(T1^4-T2^4)", "radiación (W)"),
+                ],
+            },
+            Example {
+                title: "Resistencias térmicas en serie",
+                lines: &[
+                    ("k=0.8; A=5; e=0.2; h=15; dT=30;", "pared con convección fuera"),
+                    ("Rcond=e/(k*A), Rconv=1/(h*A)", "resistencias de conducción y convección"),
+                    ("Rtot=Rcond+Rconv; Q=dT/Rtot", "flujo de calor total (W)"),
+                ],
+            },
+            Example {
+                title: "Intercambiador (LMTD)",
+                lines: &[
+                    ("dT1=60; dT2=20;", "saltos de temperatura en los extremos"),
+                    ("LMTD=(dT1-dT2)/log(dT1/dT2)", "diferencia media logarítmica"),
+                    ("U=500; A=3; Q=U*A*LMTD", "calor intercambiado (W)"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Informática aplicada",
+        about: "Vectores, bucles, condiciones, ordenación y matrices como tablas. Para Informática aplicada.",
+        examples: &[
+            Example {
+                title: "Vectores y bucles",
+                lines: &[
+                    ("v = 3:2:15", "vector de impares"),
+                    ("s = 0; for x = v, s = s + x; end, s", "suma con un bucle"),
+                    ("sum(v), mean(v), max(v)", "lo mismo con funciones"),
+                ],
+            },
+            Example {
+                title: "Condiciones y funciones",
+                lines: &[
+                    ("f = @(n) mod(n,2)==0;", "¿es par?"),
+                    ("arrayfun(f, 1:6)", "aplica a 1..6: 0/1"),
+                    ("factorial(5), nchoosek(5,2)", "factorial y número combinatorio"),
+                ],
+            },
+            Example {
+                title: "Ordenar y buscar",
+                lines: &[
+                    ("x = [5 2 9 1 7];", "datos"),
+                    ("[xs, idx] = sort(x)", "ordenados y sus posiciones"),
+                    ("find(x > 4)", "posiciones de los mayores que 4"),
+                    ("ismember(9, x)", "¿está el 9?"),
+                ],
+            },
+            Example {
+                title: "Matrices como tablas",
+                lines: &[
+                    ("M = magic(4)", "cuadrado mágico 4x4"),
+                    ("sum(M), sum(M,2)", "suma por columnas y por filas"),
+                    ("M(2,:), M(:,3)", "una fila y una columna"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Expresión gráfica",
+        about: "Cálculo de ajustes ISO (juegos y aprietes entre agujero y eje). Para Expresión gráfica.",
+        examples: &[Example {
+            title: "Ajuste agujero-eje",
+            lines: &[
+                ("D = 50;", "diámetro nominal (mm)"),
+                ("Es = 0.025; Ei = 0;", "desviaciones del agujero (sup., inf.)"),
+                ("es = -0.025; ei = -0.050;", "desviaciones del eje (sup., inf.)"),
+                ("Jmax = Es - ei", "juego máximo"),
+                ("Jmin = Ei - es", "juego mínimo (negativo = aprieto)"),
+                ("IT_agujero = Es - Ei, IT_eje = es - ei", "tolerancias"),
+            ],
+        }],
+    },
+    Subject {
         name: "Señales y Fourier",
         about: "Espectro de una señal, FFT/IFFT, ondas y pulsos, fase y suavizado. Útil en Matemáticas III, circuitos en alterna, electrónica y regulación.",
         examples: &[
