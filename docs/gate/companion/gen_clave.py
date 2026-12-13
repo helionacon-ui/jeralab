@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shows the current JeraMath web password inside THIS (private) repo.
 
-It uses the same secret seed (the GATE_SEED secret) and the same 3-day derivation as the
+It uses the same secret seed (the GATE_SEED secret) and the same 30-day derivation as the
 public site's gate, so the password written here is exactly the one that unlocks the web app.
 It writes CLAVE-ACTUAL.md; open that file on GitHub to read the current password.
 
@@ -16,7 +16,7 @@ from pathlib import Path
 
 # Must match docs/gate/gen_gate.py in the public JeraMath repo.
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
-PERIOD_DAYS = 3
+PERIOD_DAYS = 30
 CODE_LEN = 10
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rotating password for the JeraMath web build.
 
-The password changes every 3 days and is derived from a secret seed (the GATE_SEED
+The password changes every 30 days and is derived from a secret seed (the GATE_SEED
 environment variable, kept as a GitHub Actions secret — never in the repo). This script
 writes apps/jeralab/gate.json with only the PBKDF2 hashes of the current and previous
 period's password, so the public site never carries the password itself.
@@ -24,14 +24,14 @@ SALT = b"jeramath-gate-v1"
 ITERATIONS = 200_000
 # Alphabet without easily confused characters (no i, l, o, 0, 1).
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
-PERIOD_DAYS = 3
+PERIOD_DAYS = 30
 CODE_LEN = 10
 
 OUT = Path(__file__).resolve().parents[2] / "apps" / "jeralab" / "gate.json"
 
 
 def current_period(now: float | None = None) -> int:
-    """The index of the 3-day period that `now` falls in, counted from the Unix epoch."""
+    """The index of the 30-day period that `now` falls in, counted from the Unix epoch."""
     secs = int(now if now is not None else time.time())
     return (secs // 86400) // PERIOD_DAYS
 

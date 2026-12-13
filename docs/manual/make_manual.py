@@ -237,7 +237,7 @@ def build(runner, out_path):
             "a la carpeta de descargas del navegador. No hay carpeta propia en el dispositivo como en Android, así que lo que "
             "no descargues no se conserva al cerrar."),
           P("Este mismo manual se descarga desde <b>Ayuda &gt; Descargar manual (PDF)</b>."),
-          P("La web puede estar protegida por una <b>contraseña que cambia cada 3 días</b>: al abrirla pide la "
+          P("La web puede estar protegida por una <b>contraseña que cambia cada 30 días</b>: al abrirla pide la "
             "clave y solo entra quien la tenga. Si es tu caso, pide la contraseña al propietario de la app."),
           table([["", "Android (APK)", "Navegador (web)"],
                  ["Comandos, scripts y modelos", "Sí", "Sí"],

@@ -1,7 +1,7 @@
 # Ver la contraseña de JeraMath (web) en un repo privado
 
 La web de JeraMath (`helionacon-ui.github.io/jeralab`) está protegida por una contraseña que
-**cambia cada 3 días**. La web solo lleva el *hash* de la contraseña, nunca la contraseña, así
+**cambia cada 30 días**. La web solo lleva el *hash* de la contraseña, nunca la contraseña, así
 que el público no la puede leer. Para poder **consultarla tú en GitHub**, usa este repo privado.
 
 ## Montaje (una sola vez)
