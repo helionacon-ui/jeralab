@@ -75,6 +75,11 @@
     }
 
     /* The password gate: sits above everything until unlocked. */
+    /* `display:flex` would override the [hidden] attribute, so hide it explicitly. */
+    #gate[hidden] {
+      display: none;
+    }
+
     #gate {
       position: absolute;
       inset: 0;
