@@ -549,6 +549,162 @@ pub(crate) const SUBJECTS: &[Subject] = &[
         ],
     },
     Subject {
+        name: "Física",
+        about: "Cinemática, dinámica, energía, oscilaciones y óptica, con números y gráficas. Para Física I y II.",
+        examples: &[
+            Example {
+                title: "Tiro parabólico",
+                lines: &[
+                    ("v0 = 20; ang = 45; g = 9.81;", "velocidad inicial, ángulo y gravedad"),
+                    ("vx = v0*cosd(ang); vy = v0*sind(ang);", "componentes (cosd/sind trabajan en grados)"),
+                    ("tvuelo = 2*vy/g", "tiempo de vuelo"),
+                    ("alcance = vx*tvuelo", "alcance horizontal"),
+                    ("t = linspace(0, tvuelo, 100); x = vx*t; y = vy*t - 0.5*g*t.^2;", "trayectoria"),
+                    ("figure; plot(x, y); grid on; xlabel('x (m)'); ylabel('y (m)'); title('Tiro parabólico')", "la parábola"),
+                ],
+            },
+            Example {
+                title: "Energía y choques",
+                lines: &[
+                    ("m = 2; v = 3; Ec = 0.5*m*v^2", "energía cinética (J)"),
+                    ("k = 800; x = 0.05; Ep = 0.5*k*x^2", "energía elástica de un resorte (J)"),
+                    ("m1=2; m2=3; u1=4; u2=-1;", "choque elástico 1D"),
+                    ("v1 = ((m1-m2)*u1 + 2*m2*u2)/(m1+m2)", "velocidad final del cuerpo 1"),
+                    ("v2 = ((m2-m1)*u2 + 2*m1*u1)/(m1+m2)", "velocidad final del cuerpo 2"),
+                ],
+            },
+            Example {
+                title: "Oscilador (masa-resorte-amortiguador)",
+                lines: &[
+                    ("m = 1; k = 20; b = 0.5;", "masa, rigidez y rozamiento"),
+                    ("wn = sqrt(k/m), zeta = b/(2*sqrt(k*m))", "frecuencia natural y amortiguamiento"),
+                    ("G = tf(1, [m b k])", "m·x'' + b·x' + k·x = F"),
+                    ("figure; step(G); grid on; title('Respuesta del oscilador')", "cómo oscila y se detiene"),
+                ],
+            },
+            Example {
+                title: "Óptica: lente delgada",
+                lines: &[
+                    ("f = 0.10; do = 0.30;", "focal 10 cm, objeto a 30 cm"),
+                    ("di = 1/(1/f - 1/do)", "posición de la imagen (1/f = 1/do + 1/di)"),
+                    ("aumento = -di/do", "aumento lateral (negativo: imagen invertida)"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Química",
+        about: "Gases, disoluciones, pH, estequiometría y cinética. Para Química General.",
+        examples: &[
+            Example {
+                title: "Gases ideales (PV = nRT)",
+                lines: &[
+                    ("R = 0.082; n = 2; T = 298;", "R en atm·L/(mol·K), 2 mol, 25 °C"),
+                    ("V = linspace(1, 20, 100);", "volumen de 1 a 20 L"),
+                    ("P = n*R*T ./ V;", "presión en cada volumen"),
+                    ("figure; plot(V, P); grid on; xlabel('V (L)'); ylabel('P (atm)'); title('Isoterma')", "ley de Boyle"),
+                ],
+            },
+            Example {
+                title: "Disoluciones y pH",
+                lines: &[
+                    ("n = 0.5; V = 2; M = n/V", "molaridad (mol/L)"),
+                    ("pH = -log10(0.01)", "pH de una disolución con [H+] = 0,01 M"),
+                    ("H = 10^(-3.5)", "concentración de H+ a partir de pH = 3,5"),
+                ],
+            },
+            Example {
+                title: "Estequiometría",
+                lines: &[
+                    ("masa = 18; Mm = 180.16;", "18 g de glucosa y su masa molar"),
+                    ("moles = masa/Mm", "cantidad de sustancia (mol)"),
+                    ("NA = 6.022e23; particulas = moles*NA", "número de moléculas"),
+                ],
+            },
+            Example {
+                title: "Cinética de primer orden",
+                lines: &[
+                    ("k = 0.3; C0 = 1;", "constante de velocidad y concentración inicial"),
+                    ("t = linspace(0, 15, 100); C = C0*exp(-k*t);", "C(t) = C0·e^(−kt)"),
+                    ("thalf = log(2)/k", "tiempo de vida media"),
+                    ("figure; plot(t, C); grid on; xlabel('t'); ylabel('C'); title('Decaimiento')", "la curva"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Mecánica y resistencia",
+        about: "Tensión y deformación, vigas, tensiones principales y mecanismos. Para Resistencia de materiales y Mecánica de máquinas.",
+        examples: &[
+            Example {
+                title: "Tensión y deformación (Hooke)",
+                lines: &[
+                    ("F = 10000; A = 2e-4;", "fuerza 10 kN, sección 2 cm²"),
+                    ("sigma = F/A", "tensión (Pa)"),
+                    ("E = 210e9; eps = sigma/E", "deformación unitaria (acero)"),
+                    ("L = 1.5; dL = eps*L", "alargamiento de una barra de 1,5 m"),
+                ],
+            },
+            Example {
+                title: "Viga biapoyada con carga puntual",
+                lines: &[
+                    ("L = 4; P = 2000; a = 1.5; b = L - a;", "carga P a distancia a de un apoyo"),
+                    ("RA = P*b/L, RB = P*a/L", "reacciones en los apoyos"),
+                    ("Mmax = RA*a", "momento flector máximo (bajo la carga)"),
+                ],
+            },
+            Example {
+                title: "Tensiones principales y Von Mises",
+                lines: &[
+                    ("sx = 120; sy = 40; txy = 30;", "estado plano de tensiones (MPa)"),
+                    ("c = (sx+sy)/2; rad = sqrt(((sx-sy)/2)^2 + txy^2);", "centro y radio del círculo de Mohr"),
+                    ("s1 = c + rad, s2 = c - rad", "tensiones principales"),
+                    ("vm = sqrt(s1^2 - s1*s2 + s2^2)", "tensión equivalente de Von Mises"),
+                ],
+            },
+            Example {
+                title: "Mecanismo: manivela",
+                lines: &[
+                    ("w = 100; r = 0.05; v = w*r", "velocidad del extremo (m/s)"),
+                    ("th = linspace(0, 2*pi, 200); x = r*cos(th); y = r*sin(th);", "trayectoria del punto"),
+                    ("figure; plot(x, y); grid on; title('Trayectoria de la manivela')", "circunferencia"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Termodinámica y fluidos",
+        about: "Trabajo y rendimiento, Bernoulli y Reynolds, y conducción del calor. Para Termodinámica, Mecánica de fluidos y Transmisión del calor.",
+        examples: &[
+            Example {
+                title: "Trabajo y rendimiento de Carnot",
+                lines: &[
+                    ("n=1; R=8.314; T=350; V1=0.01; V2=0.03;", "expansión isoterma de 1 mol"),
+                    ("W = n*R*T*log(V2/V1)", "trabajo (J)"),
+                    ("Tc = 300; Th = 500; eta = 1 - Tc/Th", "rendimiento máximo entre dos focos"),
+                ],
+            },
+            Example {
+                title: "Fluidos: Reynolds y Bernoulli",
+                lines: &[
+                    ("rho = 1000; v = 2; D = 0.05; mu = 1e-3;", "agua a 2 m/s por un tubo de 5 cm"),
+                    ("Re = rho*v*D/mu", "número de Reynolds (>2300 ya no es laminar)"),
+                    ("P1 = 2e5; z1 = 0; z2 = 3; g = 9.81;", "Bernoulli entre dos puntos"),
+                    ("P2 = P1 - 0.5*rho*v^2 + rho*g*(z1 - z2)", "presión en el punto de arriba"),
+                ],
+            },
+            Example {
+                title: "Conducción en una pared",
+                lines: &[
+                    ("k = 0.8; A = 10; e = 0.2; dT = 20;", "k, área, espesor y salto de temperatura"),
+                    ("Q = k*A*dT/e", "flujo de calor (W)"),
+                    ("x = linspace(0, e, 50); T = 25 - (dT/e)*x;", "perfil de temperatura"),
+                    ("figure; plot(x*100, T); grid on; xlabel('x (cm)'); ylabel('T (°C)'); title('Pared')", "recta de temperatura"),
+                ],
+            },
+        ],
+    },
+    Subject {
         name: "Señales y Fourier",
         about: "Espectro de una señal, FFT/IFFT, ondas y pulsos, fase y suavizado. Útil en Matemáticas III, circuitos en alterna, electrónica y regulación.",
         examples: &[
