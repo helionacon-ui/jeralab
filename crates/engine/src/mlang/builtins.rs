@@ -169,6 +169,7 @@ const NAMES: &[&str] = &[
 pub fn exists(name: &str) -> bool {
     NAMES.contains(&name)
         || super::builtins_more::NAMES.contains(&name)
+        || super::builtins_eng::NAMES.contains(&name)
         || super::builtins_x::NAMES.contains(&name)
         || super::builtins_stats::NAMES.contains(&name)
         || super::builtins_design::NAMES.contains(&name)
@@ -183,6 +184,7 @@ pub fn all_names() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = NAMES
         .iter()
         .chain(super::builtins_more::NAMES)
+        .chain(super::builtins_eng::NAMES)
         .chain(super::builtins_x::NAMES)
         .chain(super::builtins_stats::NAMES)
         .chain(super::builtins_design::NAMES)
@@ -494,6 +496,9 @@ pub fn call(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<V
         return r;
     }
     if let Some(r) = super::builtins_x::call(it, name, args, nout) {
+        return r;
+    }
+    if let Some(r) = super::builtins_eng::call(it, name, args, nout) {
         return r;
     }
     if let Some(r) = crate::sym::builtin(it, name, args, nout) {

@@ -549,6 +549,81 @@ pub(crate) const SUBJECTS: &[Subject] = &[
         ],
     },
     Subject {
+        name: "Señales y Fourier",
+        about: "Espectro de una señal, FFT/IFFT, ondas y pulsos, fase y suavizado. Útil en Matemáticas III, circuitos en alterna, electrónica y regulación.",
+        examples: &[
+            Example {
+                title: "Transformada de Fourier (FFT)",
+                lines: &[
+                    ("fs = 100; t = 0:1/fs:1-1/fs;", "1 s muestreado a 100 Hz"),
+                    ("x = sin(2*pi*5*t) + 0.5*sin(2*pi*12*t);", "suma de 5 Hz y 12 Hz"),
+                    ("X = fft(x);", "espectro (números complejos)"),
+                    ("N = length(x); mag = abs(X)/N;", "amplitud normalizada"),
+                    ("fr = (0:N-1)*fs/N;", "eje de frecuencias en Hz"),
+                    ("figure; stem(fr(1:N/2), 2*mag(1:N/2)); xlabel('Hz'); ylabel('amplitud'); grid on", "picos en 5 y 12 Hz"),
+                ],
+            },
+            Example {
+                title: "Reconstruir la señal (IFFT) y fase",
+                lines: &[
+                    ("fs = 100; t = 0:1/fs:1-1/fs; x = sin(2*pi*5*t);", "una señal"),
+                    ("X = fft(x);", "al dominio de la frecuencia"),
+                    ("xr = ifft(X);", "y de vuelta al tiempo"),
+                    ("max(abs(xr - x))", "diferencia ~ 0: es la misma señal"),
+                    ("ph = unwrap(angle(X));", "fase continua, sin saltos de 2π"),
+                ],
+            },
+            Example {
+                title: "Ondas y pulsos",
+                lines: &[
+                    ("t = linspace(0, 4*pi, 400);", "cuatro periodos"),
+                    ("figure; plot(t, sawtooth(t)); grid on; title('Diente de sierra')", "onda de −1 a 1"),
+                    ("tt = linspace(-3, 3, 400);", "eje centrado en 0"),
+                    ("figure; plot(tt, rectpuls(tt,2), tt, tripuls(tt,2), tt, sinc(tt))", "pulso rectangular, triangular y sinc"),
+                    ("legend('rect','tri','sinc'); grid on", "leyenda"),
+                ],
+            },
+            Example {
+                title: "Suavizado con media móvil",
+                lines: &[
+                    ("t = linspace(0,1,200); x = sin(2*pi*3*t) + 0.4*randn(1,200);", "señal con ruido"),
+                    ("y = movmean(x, 11);", "media móvil de 11 muestras"),
+                    ("figure; plot(t, x, t, y); legend('ruidosa','suavizada'); grid on", "el ruido se atenúa"),
+                ],
+            },
+        ],
+    },
+    Subject {
+        name: "Electrónica y digital",
+        about: "Sistemas de numeración, operaciones bit a bit, lógica y transitorios RC. Para Informática, Electrónica digital, Fundamentos de electrónica y Sistemas con microprocesador.",
+        examples: &[
+            Example {
+                title: "Bases y operaciones de bits",
+                lines: &[
+                    ("dec2bin(201)", "201 en binario"),
+                    ("bin2dec('11001001')", "y de vuelta a 201"),
+                    ("dec2hex(255), hex2dec('FF')", "255 ↔ FF en hexadecimal"),
+                    ("bitand(12,10), bitor(12,10), bitxor(12,10)", "AND, OR y XOR bit a bit"),
+                    ("bitshift(1,4), bitshift(240,-4)", "desplazar bits: ×16 y ÷16"),
+                ],
+            },
+            Example {
+                title: "Tabla de verdad (XOR)",
+                lines: &[("for a=0:1, for b=0:1, fprintf('%d XOR %d = %d\\n', a, b, bitxor(a,b)); end, end", "las 4 combinaciones")],
+            },
+            Example {
+                title: "Transitorio de un circuito RC",
+                lines: &[
+                    ("R = 1e3; C = 1e-6;", "R = 1 kΩ, C = 1 µF"),
+                    ("G = tf(1, [R*C 1])", "filtro paso bajo RC"),
+                    ("tau = R*C", "constante de tiempo (s)"),
+                    ("figure; step(G); grid on; title('Carga del condensador')", "respuesta al escalón"),
+                    ("figure; bode(G); grid on", "gana poco a alta frecuencia"),
+                ],
+            },
+        ],
+    },
+    Subject {
         name: "Pruebas",
         about: "Comprobación de la app: ejecuta cada prueba y mira si sale lo que dice cada línea. Si algo falla, apunta el número de la prueba y el comando.",
         examples: &[

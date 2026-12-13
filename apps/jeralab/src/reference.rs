@@ -104,8 +104,9 @@ pub const REFERENCE: &[Section] = &[
         "",
         &[
             ("sin cos tan asin acos atan atan2(y,x)", "Trigonométricas, en radianes."),
-            ("sinh cosh tanh", "Hiperbólicas."),
-            ("exp  log  log10  log2  sqrt", "Exponencial, logaritmo neperiano, decimal y en base 2, raíz."),
+            ("sec csc cot", "Secante, cosecante y cotangente (1/cos, 1/sin, 1/tan)."),
+            ("sinh cosh tanh  sech csch coth", "Hiperbólicas y sus recíprocas."),
+            ("exp  log  log10  log2  sqrt  nthroot(x,n)", "Exponencial, logaritmos, raíz cuadrada y raíz n-ésima real (nthroot(-8,3) = -2)."),
             ("abs  sign  hypot(a,b)", "Valor absoluto o módulo, signo, hipotenusa."),
             ("round  floor  ceil  fix", "Redondeos: al más cercano, hacia abajo, hacia arriba, hacia cero."),
             ("mod(a,b)  rem(a,b)  idivide", "Resto (con el signo de b, o el de a) y división entera."),
@@ -117,7 +118,8 @@ pub const REFERENCE: &[Section] = &[
             ("[th,r] = cart2pol(x,y)   [x,y] = pol2cart(th,r)", "Cartesianas y polares."),
             ("erf  erfc  gamma  gammaln  beta", "Funciones especiales."),
             ("isnan  isinf  isfinite", "Preguntas sobre el valor."),
-            ("dec2bin(n)  bin2dec('101')", "Binario."),
+            ("dec2bin(n)  bin2dec('101')  dec2hex(n)  hex2dec('FF')", "Binario y hexadecimal."),
+            ("bitand  bitor  bitxor  bitshift(a,n)", "Operaciones bit a bit; bitshift desplaza (n > 0 a la izquierda, n < 0 a la derecha)."),
         ],
     ),
     (
@@ -171,6 +173,18 @@ pub const REFERENCE: &[Section] = &[
             ("y = filter(b, a, x)", "Ecuación en diferencias a·y = b·x."),
             ("[h,t] = impz(b,a)   [H,w] = freqz(b,a)", "Respuesta al impulso y en frecuencia de un filtro digital."),
             ("h = freqs(b, a, w)", "Respuesta en frecuencia de un filtro analógico; sin salida, la dibuja."),
+        ],
+    ),
+    (
+        "Señales y Fourier",
+        "",
+        &[
+            ("fft(x)   ifft(X)", "Transformada de Fourier y su inversa (complejos): abs(X) es la amplitud y angle(X) la fase."),
+            ("unwrap(fase)", "Quita los saltos de 2π de una fase para verla continua."),
+            ("sinc(x)", "Seno cardinal normalizado sin(πx)/(πx), y 1 en x = 0."),
+            ("sawtooth(t)", "Onda en diente de sierra, de periodo 2π y amplitud de −1 a 1."),
+            ("rectpuls(t,w)   tripuls(t,w)", "Pulso rectangular y triangular de anchura w (por defecto 1), centrados en 0."),
+            ("movmean(x, k)", "Media móvil con ventana de k muestras (suaviza una señal)."),
         ],
     ),
     (

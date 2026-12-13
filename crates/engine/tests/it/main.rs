@@ -1289,3 +1289,57 @@ fn triggered_hold_captures_on_rising_edge() {
     assert!((at(&t, &y, 3.0) - 2.0).abs() < 0.02, "at t=3 it holds the value captured at t=2");
     assert!((at(&t, &y, 5.0) - 4.0).abs() < 0.02, "at t=5 it holds the value captured at t=4");
 }
+
+#[test]
+fn reciprocal_trig_and_nthroot() {
+    let it = run("a = sec(0); b = csc(pi/2); c = cot(pi/4); r = nthroot(-8, 3);");
+    assert!(close(num(&it, "a")[0], 1.0));
+    assert!(close(num(&it, "b")[0], 1.0));
+    assert!(close(num(&it, "c")[0], 1.0));
+    assert!(close(num(&it, "r")[0], -2.0));
+}
+
+#[test]
+fn sinc_and_waveforms() {
+    let it = run("s0 = sinc(0); s1 = sinc(1); saw = sawtooth(pi); rp = rectpuls(0); rp2 = rectpuls(1); tp = tripuls(0);");
+    assert!(close(num(&it, "s0")[0], 1.0));
+    assert!(num(&it, "s1")[0].abs() < 1e-9);
+    assert!(close(num(&it, "saw")[0], 0.0));
+    assert!(close(num(&it, "rp")[0], 1.0));
+    assert!(close(num(&it, "rp2")[0], 0.0));
+    assert!(close(num(&it, "tp")[0], 1.0));
+}
+
+#[test]
+fn moving_average_centres_window() {
+    let it = run("m = movmean([1 2 3 4 5], 3);");
+    let m = num(&it, "m");
+    assert!(close(m[0], 1.5) && close(m[1], 2.0) && close(m[2], 3.0) && close(m[3], 4.0) && close(m[4], 4.5));
+}
+
+#[test]
+fn unwrap_removes_big_jumps() {
+    let it = run("u = unwrap([0 6.5]);");
+    let u = num(&it, "u");
+    assert!(close(u[0], 0.0) && close(u[1], 6.5 - 2.0 * std::f64::consts::PI));
+}
+
+#[test]
+fn bit_and_hex_helpers() {
+    let it = run("a = bitand(12, 10); o = bitor(12, 10); x = bitxor(12, 10); l = bitshift(1, 4); r = bitshift(16, -2); h = hex2dec(dec2hex(255));");
+    assert_eq!(num(&it, "a"), vec![8.0]);
+    assert_eq!(num(&it, "o"), vec![14.0]);
+    assert_eq!(num(&it, "x"), vec![6.0]);
+    assert_eq!(num(&it, "l"), vec![16.0]);
+    assert_eq!(num(&it, "r"), vec![4.0]);
+    assert_eq!(num(&it, "h"), vec![255.0]);
+}
+
+#[test]
+fn fft_impulse_is_flat_and_ifft_inverts() {
+    let it = run("y = abs(fft([1 0 0 0])); z = ifft(fft([1 2 3 4]));");
+    let y = num(&it, "y");
+    assert!(y.iter().all(|v| close(*v, 1.0)));
+    let z = num(&it, "z");
+    assert!(close(z[0], 1.0) && close(z[1], 2.0) && close(z[2], 3.0) && close(z[3], 4.0));
+}

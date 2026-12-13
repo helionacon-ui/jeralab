@@ -6,6 +6,7 @@ pub mod builtins;
 pub mod builtins_compat;
 pub mod builtins_ctrl;
 pub mod builtins_design;
+pub mod builtins_eng;
 pub mod builtins_more;
 pub mod builtins_robot;
 pub mod builtins_stats;
