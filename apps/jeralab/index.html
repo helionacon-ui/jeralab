@@ -179,25 +179,29 @@
   <script>
     // --- Password gate (rotates every 30 days; the page carries only PBKDF2 hashes) ---
     (function () {
-      const KEY = "jeramath_gate_ok";
+      const KEY = "helionacon_gate";
       const gate = document.getElementById("gate");
       const form = document.getElementById("gate-form");
       const input = document.getElementById("gate-input");
       const btn = document.getElementById("gate-btn");
       const msg = document.getElementById("gate-msg");
 
-      // Already unlocked in this tab: nothing to show.
-      if (sessionStorage.getItem(KEY) === "1") {
-        return;
-      }
+      // Locked by default (the overlay covers the app); decide after loading gate.json.
       gate.hidden = false;
-      setTimeout(() => input.focus(), 100);
 
       let cfg = null;
       fetch("gate.json", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => { cfg = j; })
-        .catch(() => { cfg = null; });
+        .then((j) => {
+          cfg = j;
+          // Already unlocked for this 30-day period on any page of this domain.
+          if (cfg && localStorage.getItem(KEY) === String(cfg.period)) {
+            unlock();
+          } else {
+            setTimeout(() => input.focus(), 100);
+          }
+        })
+        .catch(() => { setTimeout(() => input.focus(), 100); });
 
       function hexToBytes(hex) {
         const a = new Uint8Array(hex.length / 2);
@@ -216,7 +220,7 @@
       }
 
       function unlock() {
-        sessionStorage.setItem(KEY, "1");
+        if (cfg) localStorage.setItem(KEY, String(cfg.period));
         gate.hidden = true;
       }
 
