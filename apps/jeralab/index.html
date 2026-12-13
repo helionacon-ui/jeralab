@@ -14,6 +14,8 @@
 
   <!-- trunk builds the jeralab-web Rust bin to WebAssembly and wires it up here. -->
   <link data-trunk rel="rust" data-bin="jeralab-web" data-wasm-opt="2" />
+  <!-- The rotating password gate reads this (hashes only, never the password itself). -->
+  <link data-trunk rel="copy-file" href="gate.json" />
 
   <style>
     :root {
@@ -71,6 +73,78 @@
       font-size: 0.8rem;
       opacity: 0.6;
     }
+
+    /* The password gate: sits above everything until unlocked. */
+    #gate {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.9rem;
+      padding: 1.5rem;
+      color: #cfe0f2;
+      background: var(--jera-blue);
+      text-align: center;
+    }
+
+    #gate .mark {
+      font-size: 3rem;
+      font-weight: 700;
+      color: var(--jera-accent);
+      line-height: 1;
+    }
+
+    #gate .name {
+      font-size: 1.1rem;
+      letter-spacing: 0.08em;
+    }
+
+    #gate .ask {
+      font-size: 0.9rem;
+      opacity: 0.8;
+    }
+
+    #gate form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      width: min(320px, 90vw);
+    }
+
+    #gate input {
+      font-size: 1.1rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: 8px;
+      border: 1px solid #2f6fb0;
+      background: #0a1b31;
+      color: #eaf2fb;
+      text-align: center;
+      letter-spacing: 0.15em;
+    }
+
+    #gate button {
+      font-size: 1rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: 8px;
+      border: none;
+      background: var(--jera-accent);
+      color: white;
+      cursor: pointer;
+    }
+
+    #gate button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    #gate .msg {
+      min-height: 1.2em;
+      font-size: 0.85rem;
+      color: #ff9a9a;
+    }
   </style>
 </head>
 
@@ -83,6 +157,93 @@
   </div>
 
   <canvas id="jeramath_canvas"></canvas>
+
+  <!-- Password gate. ᛃ is the Jera rune, the personal seal. -->
+  <div id="gate" hidden>
+    <div class="mark">ᛃ</div>
+    <div class="name">JeraMath</div>
+    <div class="ask">Introduce la contraseña para entrar</div>
+    <form id="gate-form">
+      <input id="gate-input" type="password" inputmode="text" autocomplete="off"
+        autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Contraseña" />
+      <button id="gate-btn" type="submit">Entrar</button>
+    </form>
+    <div class="msg" id="gate-msg"></div>
+  </div>
+
+  <script>
+    // --- Password gate (rotates every 3 days; the page carries only PBKDF2 hashes) ---
+    (function () {
+      const KEY = "jeramath_gate_ok";
+      const gate = document.getElementById("gate");
+      const form = document.getElementById("gate-form");
+      const input = document.getElementById("gate-input");
+      const btn = document.getElementById("gate-btn");
+      const msg = document.getElementById("gate-msg");
+
+      // Already unlocked in this tab: nothing to show.
+      if (sessionStorage.getItem(KEY) === "1") {
+        return;
+      }
+      gate.hidden = false;
+      setTimeout(() => input.focus(), 100);
+
+      let cfg = null;
+      fetch("gate.json", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { cfg = j; })
+        .catch(() => { cfg = null; });
+
+      function hexToBytes(hex) {
+        const a = new Uint8Array(hex.length / 2);
+        for (let i = 0; i < a.length; i++) a[i] = parseInt(hex.substr(i * 2, 2), 16);
+        return a;
+      }
+      function bytesToHex(buf) {
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      }
+      async function pbkdf2Hex(pw, saltHex, iter) {
+        const enc = new TextEncoder();
+        const key = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
+        const bits = await crypto.subtle.deriveBits(
+          { name: "PBKDF2", salt: hexToBytes(saltHex), iterations: iter, hash: "SHA-256" }, key, 256);
+        return bytesToHex(bits);
+      }
+
+      function unlock() {
+        sessionStorage.setItem(KEY, "1");
+        gate.hidden = true;
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        msg.textContent = "";
+        // Normalize: the stored hash is of 10 lowercase letters/digits, no spaces or dashes.
+        const pw = input.value.toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (!pw) return;
+        if (!cfg) {
+          msg.textContent = "No se pudo cargar la verificación. Reintenta.";
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "Comprobando…";
+        try {
+          const h = await pbkdf2Hex(pw, cfg.salt, cfg.iterations);
+          if (Array.isArray(cfg.hashes) && cfg.hashes.includes(h)) {
+            unlock();
+          } else {
+            msg.textContent = "Contraseña incorrecta.";
+            input.select();
+          }
+        } catch (err) {
+          msg.textContent = "Error al comprobar la contraseña.";
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Entrar";
+        }
+      });
+    })();
+  </script>
 
   <script>
     // Hide the loading screen once the canvas has something painted on it.

@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "iterations": 200000,
+  "salt": "6a6572616d6174682d676174652d7631",
+  "period": 6933,
+  "period_start_utc": "2026-12-12T00:00:00Z",
+  "next_change_utc": "2026-12-15T00:00:00Z",
+  "hashes": [
+    "783d0ee417d5690945ce5ae262d2cb27d2d2c9db7d0179c8113e9ad7fb5d8a9d",
+    "ff6be676daa80490832d0d4f491ceb0481ee548e99d70c3d7887b66a01af3f8d"
+  ]
+}

@@ -1,0 +1,33 @@
+name: Clave
+
+# Updates CLAVE-ACTUAL.md every day with the current JeraMath web password, derived from the
+# shared GATE_SEED secret. Open CLAVE-ACTUAL.md in this (private) repo to read the password.
+# Run it by hand any time from the Actions tab (Run workflow).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '5 5 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clave
+  cancel-in-progress: true
+
+jobs:
+  clave:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Calcular la clave actual
+        env:
+          GATE_SEED: ${{ secrets.GATE_SEED }}
+        run: python3 gen_clave.py
+      - name: Guardar si ha cambiado
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add CLAVE-ACTUAL.md
+          git diff --cached --quiet || git commit -m "Actualiza la clave actual"
+          git push
