@@ -8,6 +8,9 @@ on:
     branches: [main]
     paths-ignore: ['**.md']
   workflow_dispatch:
+  # Daily rebuild so the 3-day rotating password on the site stays current.
+  schedule:
+    - cron: '0 5 * * *'
 
 permissions:
   contents: read
@@ -34,6 +37,19 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: trunk
+      # Refresh the rotating password's hashes from the secret seed. If GATE_SEED is not set
+      # yet, the committed gate.json (bootstrap password) is kept. GATE_SHOW stays unset so the
+      # password itself is never printed to these public logs.
+      - name: Rotate gate password
+        env:
+          GATE_SEED: ${{ secrets.GATE_SEED }}
+        run: |
+          if [ -n "$GATE_SEED" ]; then
+            python3 docs/gate/gen_gate.py
+          else
+            echo "GATE_SEED not set; keeping the committed gate.json."
+          fi
+
       - name: Build the browser app
         working-directory: apps/jeralab
         # --public-url matches the GitHub Pages project path (helionacon-ui.github.io/jeralab/).
