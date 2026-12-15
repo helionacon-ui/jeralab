@@ -180,6 +180,15 @@ pub(crate) struct Pending {
     vars: std::collections::BTreeMap<String, jeralab_engine::mlang::Value>,
 }
 
+/// A run queued to start on the next frame, so the status bar can paint «Cargando… <nombre>»
+/// before the (blocking) execution freezes the frame. `label` is the script or command shown
+/// while it runs; `done_msg` is the status to set when it finishes without error.
+pub(crate) struct ArmedRun {
+    src: String,
+    script: bool,
+    done_msg: Option<String>,
+}
+
 /// One open script in the editor: its name (without the .m) and its text.
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct ScriptDoc {
@@ -279,6 +288,9 @@ pub struct App {
     /// Where the user last typed.
     pub(crate) typing: Typing,
     pub(crate) status: Option<(String, bool)>,
+    /// A run waiting to start, and whether its «Cargando…» frame has been painted yet.
+    pub(crate) pending_run: Option<ArmedRun>,
+    pub(crate) run_ready: bool,
     pub(crate) store: Store,
     pub(crate) dialog: Option<Dialog>,
     platform: Box<dyn Platform>,
@@ -356,6 +368,8 @@ impl App {
             compact: false,
             typing: Typing::Prompt,
             status: None,
+            pending_run: None,
+            run_ready: false,
             store,
             dialog: None,
             platform,
@@ -567,13 +581,13 @@ impl App {
         if !self.interp.vars.contains_key(word) && self.store.list(Folder::Scripts).iter().any(|n| n == word) {
             match self.store.read(Folder::Scripts, word) {
                 Ok(text) => {
-                    self.run_code(&text, true);
+                    self.arm_run(text, true, format!("{word}.m"), Some(format!("{word}.m ejecutado")));
                 }
                 Err(e) => self.log(EntryKind::Error, format!("error: {e}")),
             }
             return;
         }
-        self.run_code(line, false);
+        self.arm_run(line.to_string(), false, line.to_string(), None);
     }
 
     /// Runs the script in the editor, as pressing Run does: its name appears at the prompt.
@@ -648,13 +662,19 @@ impl App {
         self.editor_sel = None;
     }
 
+    /// Queues a run to start next frame, showing «Cargando… <label>» in the status bar meanwhile.
+    /// The actual (blocking) execution happens in `logic` once that frame has painted.
+    pub(crate) fn arm_run(&mut self, src: String, script: bool, label: String, done_msg: Option<String>) {
+        self.say(format!("Cargando… {label}"), false);
+        self.pending_run = Some(ArmedRun { src, script, done_msg });
+        self.run_ready = false;
+    }
+
     pub(crate) fn run_editor(&mut self) {
         let src = self.script.clone();
         let name = self.script_name.clone();
         self.log(EntryKind::Input, format!(">> {name}"));
-        if self.run_code(&src, true) {
-            self.say(format!("{name}.m ejecutado"), false);
-        }
+        self.arm_run(src, true, format!("{name}.m"), Some(format!("{name}.m ejecutado")));
     }
 
     /// Runs only the section around the cursor, like MATLAB's «Run Section»: a section runs from a
@@ -697,9 +717,8 @@ impl App {
             None => "sección".to_string(),
         };
         self.log(EntryKind::Input, format!(">> {label}"));
-        if self.run_code(&section, true) {
-            self.say(format!("{label} ejecutada"), false);
-        }
+        let done = format!("{label} ejecutada");
+        self.arm_run(section, true, label, Some(done));
     }
 
     /// Opens the windows of figures that are new or have changed since the last look.
@@ -1493,6 +1512,18 @@ pub fn back_is_escape(raw: &mut egui::RawInput) {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // A run armed last frame: its «Cargando… <nombre>» has now been painted, so execute it
+        // (this blocks the frame) and then report the result.
+        if self.run_ready
+            && let Some(run) = self.pending_run.take()
+        {
+            self.run_ready = false;
+            if self.run_code(&run.src, run.script)
+                && let Some(msg) = run.done_msg
+            {
+                self.say(msg, false);
+            }
+        }
         let touch = cfg!(target_os = "android") || ctx.input(|i| i.any_touches());
         let look = (touch, theme::dark_mode());
         if self.styled_for != Some(look) {
@@ -1556,6 +1587,11 @@ impl eframe::App for App {
         if wants != self.keyboard_shown {
             self.platform.soft_keyboard(wants);
             self.keyboard_shown = wants;
+        }
+        // A run was armed this frame: paint its «Cargando…» now, then run it next frame.
+        if self.pending_run.is_some() && !self.run_ready {
+            self.run_ready = true;
+            ctx.request_repaint();
         }
     }
 

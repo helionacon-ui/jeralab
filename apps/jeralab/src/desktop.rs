@@ -421,6 +421,9 @@ impl App {
         ui.horizontal(|ui| {
             let (mark, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
             icons::paint(ui.painter(), Icon::Jera, mark, None);
+            if self.pending_run.is_some() {
+                ui.add(egui::Spinner::new().size(13.0));
+            }
             match &self.status {
                 Some((s, err)) => {
                     ui.add(egui::Label::new(RichText::new(s).small().color(if *err { pal.error } else { pal.text_dim })).truncate());
