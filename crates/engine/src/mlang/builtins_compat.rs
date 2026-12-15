@@ -479,10 +479,12 @@ fn inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec<Valu
             let num = |key: &str, d: f64| named(key).and_then(|v| if let Value::Num(m) = v { m.data.first().copied() } else { None }).unwrap_or(d);
             let style = named("Style").map(|v| v.to_string()).unwrap_or_else(|| "pushbutton".into());
             let strings = named("String").map(|v| text_items(&v)).unwrap_or_default();
+            // A pop-up menu selects its first item by default (MATLAB), others default to Min.
+            let default_value = if style == "popupmenu" { 1.0 } else { num("Min", 0.0) };
             let ctrl = Control {
                 style,
                 pos: named_pos(args).unwrap_or([0.0, 0.0, 0.1, 0.05]),
-                value: num("Value", num("Min", 0.0)),
+                value: num("Value", default_value),
                 min: num("Min", 0.0),
                 max: num("Max", 1.0),
                 strings,

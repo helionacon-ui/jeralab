@@ -870,15 +870,40 @@ impl Interp {
                         self.depth -= 1;
                         return Err("max recursion depth reached".into());
                     }
-                    let mut scope = captured.clone();
-                    for (p, a) in params.iter().zip(args) {
-                        scope.insert(p.clone(), a);
+                    // Overlay the captured environment and parameters on the current workspace,
+                    // rather than replacing it. The captured values shadow anything of the same
+                    // name, so the body still reads its snapshot; but a nested function called
+                    // from the body (e.g. a `uicontrol` callback written as `@(~,~) f()`) reaches
+                    // the enclosing function's live workspace, as MATLAB does, and its changes to
+                    // that workspace persist. Only the names we overlaid are put back afterwards.
+                    let mut shadowed: Vec<(String, Option<Value>)> = Vec::new();
+                    for (k, v) in captured.iter() {
+                        shadowed.push((k.clone(), self.vars.insert(k.clone(), v.clone())));
                     }
-                    let saved = std::mem::replace(&mut self.vars, scope);
-                    let r = self.eval(body, &[]);
-                    self.vars = saved;
+                    for (p, a) in params.iter().zip(args) {
+                        if p != "~" {
+                            shadowed.push((p.clone(), self.vars.insert(p.clone(), a)));
+                        }
+                    }
+                    // A callback is called for no output (nout == 0); its body may be a call to a
+                    // function that returns nothing, so allow a void result there.
+                    let r = if nout == 0 {
+                        self.eval_stmt_expr(body).map(|o| o.into_iter().collect::<Vec<_>>())
+                    } else {
+                        self.eval(body, &[]).map(|v| vec![v])
+                    };
+                    for (k, prev) in shadowed.into_iter().rev() {
+                        match prev {
+                            Some(v) => {
+                                self.vars.insert(k, v);
+                            }
+                            None => {
+                                self.vars.remove(&k);
+                            }
+                        }
+                    }
                     self.depth -= 1;
-                    Ok(vec![r?])
+                    r
                 }
             },
             Value::Str(n) => self.call_function(n, args, nout),

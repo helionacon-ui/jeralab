@@ -1422,3 +1422,45 @@ fn matlab_index_and_string_helpers() {
     assert_eq!(num(&it, "X"), vec![1.0, 2.0, 3.0, 1.0, 2.0, 3.0]);
     assert_eq!(num(&it, "Y"), vec![10.0, 10.0, 10.0, 20.0, 20.0, 20.0]);
 }
+
+// A uicontrol callback written as an anonymous thunk over a nested function — `@(~,~) f()`, as
+// MATLAB GUIs commonly do — must run that nested function over the figure's live workspace, so
+// it can read the handles and parameters defined there and its changes persist. The robot demo
+// `dibujo_pos.m` uses this for its "Codo abajo / Codo arriba" pop-up: picking the other elbow
+// must recompute the joint angles for the same reach point.
+#[test]
+fn anon_callback_over_nested_function_reaches_live_workspace() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/jeralab/assets/robotizados/dibujo_pos.m");
+    let src = std::fs::read_to_string(path).expect("read dibujo_pos.m");
+    let mut it = Interp::new();
+    // inputdlg answers: L1, L2, theta1, theta2.
+    it.input_answers = ["1", "1", "30", "30"].iter().map(|s| s.to_string()).collect();
+    it.run(&src).expect("run dibujo_pos");
+    if it.controls.is_empty() {
+        it.run("dibujocinet").expect("call dibujocinet");
+    }
+    let popup = it.controls.iter().position(|c| c.style == "popupmenu").expect("pop-up exists");
+    // MATLAB default for a pop-up with no Value set is the first item (1), not 0.
+    assert_eq!(it.controls[popup].value, 1.0, "pop-up should default to its first item");
+    let sliders: Vec<usize> = it.controls.iter().enumerate().filter(|(_, c)| c.style == "slider").map(|(i, _)| i).collect();
+    assert_eq!(sliders.len(), 2, "two angle sliders");
+    let reach = |it: &Interp| {
+        let (t1, t2) = (it.controls[sliders[0]].value.to_radians(), it.controls[sliders[1]].value.to_radians());
+        (t1.cos() + (t1 + t2).cos(), t1.sin() + (t1 + t2).sin())
+    };
+    let before = (it.controls[sliders[0]].value, it.controls[sliders[1]].value);
+    let reach_before = reach(&it);
+    // Pick "Codo arriba" (second item) and fire the pop-up's callback, as the UI does.
+    it.controls[popup].value = 2.0;
+    it.fire_control(popup).expect("fire pop-up callback");
+    let after = (it.controls[sliders[0]].value, it.controls[sliders[1]].value);
+    let reach_after = reach(&it);
+    assert!(after != before, "the elbow toggle must change the joint angles ({before:?} -> {after:?})");
+    assert!(before.1 * after.1 < 0.0, "the two elbow solutions have opposite theta2 signs ({before:?} -> {after:?})");
+    // The reach is preserved up to the ~4-significant-figure rounding of num2str in the X/Y boxes
+    // the callback reads from (as in MATLAB), so compare within that display tolerance.
+    assert!(
+        (reach_before.0 - reach_after.0).abs() < 2e-3 && (reach_before.1 - reach_after.1).abs() < 2e-3,
+        "both elbow solutions reach the same point ({reach_before:?} -> {reach_after:?})"
+    );
+}
