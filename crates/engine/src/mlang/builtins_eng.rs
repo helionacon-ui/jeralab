@@ -10,8 +10,43 @@ use super::interp::{Interp, R};
 use super::value::{Matrix, Value};
 
 pub const NAMES: &[&str] = &[
-    "sec", "csc", "cot", "sech", "csch", "coth", "nthroot", "sinc", "unwrap", "sawtooth", "tripuls", "rectpuls", "bitand", "bitor", "bitxor",
-    "bitshift", "dec2hex", "hex2dec", "movmean", "fft", "ifft", "scale", "rescale", "ma2pc", "pc2ma", "eng2ma", "ma2eng", "eng2pc", "pc2eng",
+    "sec",
+    "csc",
+    "cot",
+    "sech",
+    "csch",
+    "coth",
+    "nthroot",
+    "sinc",
+    "unwrap",
+    "sawtooth",
+    "tripuls",
+    "rectpuls",
+    "bitand",
+    "bitor",
+    "bitxor",
+    "bitshift",
+    "dec2hex",
+    "hex2dec",
+    "movmean",
+    "fft",
+    "ifft",
+    "scale",
+    "rescale",
+    "ma2pc",
+    "pc2ma",
+    "eng2ma",
+    "ma2eng",
+    "eng2pc",
+    "pc2eng",
+    "tc2mv",
+    "mv2tc",
+    "pt100",
+    "pt100inv",
+    "pt1000",
+    "pt1000inv",
+    "dpflow",
+    "dpflow_pc",
 ];
 
 pub fn call(_it: &mut Interp, name: &str, args: &[Value], _nout: usize) -> Option<R<Vec<Value>>> {
@@ -83,6 +118,81 @@ fn as_complex(args: &[Value], f: &str) -> R<CMatrix> {
     match args.first() {
         Some(Value::Cplx(cm)) => Ok(cm.clone()),
         _ => Ok(CMatrix::from_real(&arg_m(args, 0, f)?)),
+    }
+}
+
+fn poly_mv(t: f64, c: &[f64]) -> f64 {
+    c.iter().rev().fold(0.0, |acc, &ci| acc * t + ci)
+}
+
+/// Thermocouple emf in mV from temperature in °C (NIST ITS-90 forward polynomials).
+/// Type K adds an exponential term above 0 °C. Ranges: K 0–1372 °C, J 0–760 °C.
+fn tc_mv(t: f64, ty: char) -> f64 {
+    match ty {
+        'K' => {
+            const C: [f64; 10] = [
+                -1.760413686e-2,
+                3.892120497e-2,
+                1.855877003e-5,
+                -9.945759287e-8,
+                3.184094572e-10,
+                -5.607284489e-13,
+                5.607505906e-16,
+                -3.202072000e-19,
+                9.715114715e-23,
+                -1.210472128e-26,
+            ];
+            poly_mv(t, &C) + 0.1185976 * (-1.183432e-4 * (t - 126.9686).powi(2)).exp()
+        }
+        _ => {
+            // Type J, 0–760 °C.
+            const C: [f64; 9] = [
+                0.0,
+                5.038118781e-2,
+                3.047583693e-5,
+                -8.568106572e-8,
+                1.322819530e-10,
+                -1.705295834e-13,
+                2.094809070e-16,
+                -1.253839534e-19,
+                1.563172570e-23,
+            ];
+            poly_mv(t, &C)
+        }
+    }
+}
+
+/// Inverse by bisection: temperature in °C from emf in mV (tc_mv is monotonic in range).
+fn tc_temp(mv: f64, ty: char) -> f64 {
+    let (mut lo, mut hi) = if ty == 'K' { (0.0_f64, 1372.0_f64) } else { (0.0_f64, 760.0_f64) };
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if tc_mv(mid, ty) < mv { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+
+/// RTD resistance in ohms from temperature (Callendar–Van Dusen); r0 is 100 (Pt100) or 1000 (Pt1000).
+fn rtd_ohm(t: f64, r0: f64) -> f64 {
+    const A: f64 = 3.9083e-3;
+    const B: f64 = -5.775e-7;
+    const C: f64 = -4.183e-12;
+    if t >= 0.0 { r0 * (1.0 + A * t + B * t * t) } else { r0 * (1.0 + A * t + B * t * t + C * (t - 100.0) * t.powi(3)) }
+}
+
+/// Temperature in °C from RTD resistance: closed form for t ≥ 0, bisection below 0.
+fn rtd_temp(r: f64, r0: f64) -> f64 {
+    const A: f64 = 3.9083e-3;
+    const B: f64 = -5.775e-7;
+    if r >= r0 {
+        (-A + (A * A - 4.0 * B * (1.0 - r / r0)).sqrt()) / (2.0 * B)
+    } else {
+        let (mut lo, mut hi) = (-200.0_f64, 0.0_f64);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if rtd_ohm(mid, r0) < r { hi = mid } else { lo = mid }
+        }
+        0.5 * (lo + hi)
     }
 }
 
@@ -247,6 +357,34 @@ fn run(name: &str, args: &[Value]) -> R<Vec<Value>> {
             let lo = arg_s(args, 1, f)?;
             let hi = arg_s(args, 2, f)?;
             Ok(nm(x.map(|p| lo + p / 100.0 * (hi - lo))))
+        }
+
+        // Termopares (tipo K y J): temperatura °C ↔ milivoltios.
+        "tc2mv" => {
+            let x = arg_m(args, 0, f)?;
+            let ty = arg_str(args, 1).and_then(|s| s.trim().chars().next()).map(|c| c.to_ascii_uppercase()).unwrap_or('K');
+            Ok(nm(x.map(|t| tc_mv(t, ty))))
+        }
+        "mv2tc" => {
+            let x = arg_m(args, 0, f)?;
+            let ty = arg_str(args, 1).and_then(|s| s.trim().chars().next()).map(|c| c.to_ascii_uppercase()).unwrap_or('K');
+            Ok(nm(x.map(|mv| tc_temp(mv, ty))))
+        }
+        // RTD Pt100 y Pt1000: temperatura °C ↔ resistencia (ohmios).
+        "pt100" => Ok(nm(arg_m(args, 0, f)?.map(|t| rtd_ohm(t, 100.0)))),
+        "pt100inv" => Ok(nm(arg_m(args, 0, f)?.map(|r| rtd_temp(r, 100.0)))),
+        "pt1000" => Ok(nm(arg_m(args, 0, f)?.map(|t| rtd_ohm(t, 1000.0)))),
+        "pt1000inv" => Ok(nm(arg_m(args, 0, f)?.map(|r| rtd_temp(r, 1000.0)))),
+        // Caudal por presión diferencial (placa orificio): señal en % con raíz cuadrada.
+        "dpflow" => {
+            let x = arg_m(args, 0, f)?;
+            let qmax = arg_s(args, 1, f)?;
+            Ok(nm(x.map(|pc| qmax * (pc.max(0.0) / 100.0).sqrt())))
+        }
+        "dpflow_pc" => {
+            let x = arg_m(args, 0, f)?;
+            let qmax = arg_s(args, 1, f)?;
+            Ok(nm(x.map(|q| (q / qmax).powi(2) * 100.0)))
         }
 
         _ => unreachable!("builtins_eng: {name}"),

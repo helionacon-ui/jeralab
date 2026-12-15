@@ -867,6 +867,27 @@ pub(crate) const SUBJECTS: &[Subject] = &[
                     ("figure; step(70*Lazo); grid on; title('Alcanzando el setpoint')", "cómo llega a 70 °C"),
                 ],
             },
+            Example {
+                title: "Termopar y Pt100",
+                lines: &[
+                    ("tc2mv(250, 'K')", "emf de un termopar tipo K a 250 °C (mV)"),
+                    ("mv2tc(10.16, 'K')", "°C que corresponden a 10,16 mV"),
+                    ("pt100(80)", "resistencia de una Pt100 a 80 °C (Ω)"),
+                    ("pt100inv(119.4)", "°C que mide una Pt100 de 119,4 Ω"),
+                ],
+            },
+            Example {
+                title: "Caudal por placa orificio",
+                lines: &[
+                    ("pc = 0:10:100;", "señal del transmisor de ΔP (%)"),
+                    ("Q = dpflow(pc, 300);", "caudal real (qmax = 300 m³/h)"),
+                    (
+                        "figure; plot(pc, Q); grid on; xlabel('% senal'); ylabel('m^3/h'); title('Extraccion de raiz')",
+                        "curva no lineal (raíz cuadrada)",
+                    ),
+                    ("dpflow_pc(150, 300)", "qué % da un caudal de 150 m³/h (= 25 %)"),
+                ],
+            },
         ],
     },
     Subject {

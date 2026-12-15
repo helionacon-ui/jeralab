@@ -143,6 +143,9 @@ REFERENCE = [
  ("eng2ma(x, lo, hi)   ma2eng(i, lo, hi)", "Entre valor de ingeniería (temperatura, caudal…) y los 4-20 mA del transmisor."),
  ("eng2pc(x, lo, hi)   pc2eng(p, lo, hi)", "Entre valor de ingeniería y el porcentaje de span."),
  ("ma2pc(i)   pc2ma(p)", "Entre 4-20 mA y 0-100 %."),
+ ("tc2mv(T,'K')   mv2tc(mV,'K')", "Termopar (tipo K o J): temperatura °C ↔ milivoltios (polinomios NIST)."),
+ ("pt100(T)   pt100inv(R)", "RTD Pt100: temperatura °C ↔ resistencia (ohmios). También pt1000 / pt1000inv."),
+ ("dpflow(pc, qmax)   dpflow_pc(q, qmax)", "Caudal por presión diferencial (placa orificio): señal en % con raíz cuadrada."),
 ]),
 ("Texto, celdas y estructuras", "", [
  ("strcat  [a b]  strjoin(c, ', ')  strsplit(s, ',')", "Unir y partir textos."),

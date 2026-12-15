@@ -1365,3 +1365,23 @@ fn ma_percent_engineering_conversions() {
     assert!(close(num(&it, "e")[0], 50.0));
     assert!(close(num(&it, "g")[0], 25.0));
 }
+
+#[test]
+fn rtd_sensors_match_standard_values() {
+    let it = run("a = pt100(0); b = pt100(100); c = pt1000(0); d = pt100inv(pt100(50)); e = pt100inv(138.5055);");
+    assert!((num(&it, "a")[0] - 100.0).abs() < 0.01);
+    assert!((num(&it, "b")[0] - 138.5055).abs() < 0.01);
+    assert!((num(&it, "c")[0] - 1000.0).abs() < 0.1);
+    assert!((num(&it, "d")[0] - 50.0).abs() < 0.01);
+    assert!((num(&it, "e")[0] - 100.0).abs() < 0.05);
+}
+
+#[test]
+fn thermocouple_k_and_flow() {
+    let it = run("z = tc2mv(0,'K'); h = tc2mv(100,'K'); t = mv2tc(tc2mv(300,'K'),'K'); q = dpflow(25,500); p = dpflow_pc(250,500);");
+    assert!(num(&it, "z")[0].abs() < 0.02);
+    assert!((num(&it, "h")[0] - 4.096).abs() < 0.05);
+    assert!((num(&it, "t")[0] - 300.0).abs() < 0.2);
+    assert!((num(&it, "q")[0] - 250.0).abs() < 1e-6);
+    assert!((num(&it, "p")[0] - 25.0).abs() < 1e-6);
+}
