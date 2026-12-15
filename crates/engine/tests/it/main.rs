@@ -1398,3 +1398,27 @@ fn pid_tuning_rules() {
     assert!(close(num(&it, "lkp")[0], 0.8));
     assert!(close(num(&it, "lti")[0], 4.0));
 }
+
+#[test]
+fn matlab_matrix_and_set_helpers() {
+    let it = run(
+        "r = rot90([1 2; 3 4]); c = circshift([1 2 3 4 5], 2); s = sortrows([3 1; 1 2; 2 0]); u = union([1 2 3],[3 4]); i = intersect([1 2 3],[2 3 4]); d = setdiff([1 2 3 4],[2 4]);",
+    );
+    assert_eq!(num(&it, "r"), vec![2.0, 1.0, 4.0, 3.0]);
+    assert_eq!(num(&it, "c"), vec![4.0, 5.0, 1.0, 2.0, 3.0]);
+    assert_eq!(num(&it, "s"), vec![1.0, 2.0, 3.0, 2.0, 0.0, 1.0]);
+    assert_eq!(num(&it, "u"), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(num(&it, "i"), vec![2.0, 3.0]);
+    assert_eq!(num(&it, "d"), vec![1.0, 3.0]);
+}
+
+#[test]
+fn matlab_index_and_string_helpers() {
+    let it = run("p = strfind('abcabc','bc'); li = sub2ind([3 3], 2, 3); [rr, cc] = ind2sub([3 3], 8); [X, Y] = ndgrid([1 2 3],[10 20]);");
+    assert_eq!(num(&it, "p"), vec![2.0, 5.0]);
+    assert_eq!(num(&it, "li"), vec![8.0]);
+    assert_eq!(num(&it, "rr"), vec![2.0]);
+    assert_eq!(num(&it, "cc"), vec![3.0]);
+    assert_eq!(num(&it, "X"), vec![1.0, 2.0, 3.0, 1.0, 2.0, 3.0]);
+    assert_eq!(num(&it, "Y"), vec![10.0, 10.0, 10.0, 20.0, 20.0, 20.0]);
+}

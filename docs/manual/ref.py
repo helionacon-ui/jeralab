@@ -153,6 +153,13 @@ REFERENCE = [
  ("cohencoon(K, L, T, 'PID')", "Sintonía de Cohen–Coon para un proceso de primer orden con retardo."),
  ("lambdatune(K, L, T, lambda)", "Sintonía lambda/IMC (PI) con la constante de lazo cerrado deseada."),
 ]),
+("Utilidades (compatibilidad MATLAB)", "", [
+ ("rot90(M)   circshift(v, n)", "Rotar una matriz 90° / desplazamiento circular."),
+ ("sortrows(M)", "Ordenar las filas de una matriz por sus columnas."),
+ ("union(a,b)   intersect(a,b)   setdiff(a,b)", "Conjuntos: unión, intersección y diferencia (valores únicos y ordenados)."),
+ ("strfind(s, patron)", "Posiciones (base 1) de un patrón dentro de una cadena."),
+ ("ndgrid(x,y)   sub2ind(sz,r,c)   ind2sub(sz,i)", "Rejilla 2-D e índice lineal ↔ fila/columna."),
+]),
 ("Texto, celdas y estructuras", "", [
  ("strcat  [a b]  strjoin(c, ', ')  strsplit(s, ',')", "Unir y partir textos."),
  ("upper  lower  strtrim  strrep(s, a, b)", "Mayúsculas, minúsculas, quitar espacios, sustituir."),

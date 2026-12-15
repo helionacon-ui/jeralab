@@ -212,6 +212,17 @@ pub const REFERENCE: &[Section] = &[
         ],
     ),
     (
+        "Utilidades (compatibilidad MATLAB)",
+        "",
+        &[
+            ("rot90(M)   circshift(v, n)", "Rotar una matriz 90° / desplazamiento circular."),
+            ("sortrows(M)", "Ordenar las filas de una matriz por sus columnas."),
+            ("union(a,b)   intersect(a,b)   setdiff(a,b)", "Conjuntos: unión, intersección y diferencia (valores únicos y ordenados)."),
+            ("strfind(s, patron)", "Posiciones (base 1) de un patrón dentro de una cadena."),
+            ("ndgrid(x,y)   sub2ind(sz,r,c)   ind2sub(sz,i)", "Rejilla 2-D e índice lineal ↔ fila/columna."),
+        ],
+    ),
+    (
         "Texto, celdas y estructuras",
         "",
         &[
