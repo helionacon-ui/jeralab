@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 use super::builtins::{arg_m, arg_s, arg_str, m1, nm};
 use super::complex::{C, CMatrix, c};
 use super::interp::{Interp, R};
-use super::value::{Matrix, Value};
+use super::value::{Fields, Matrix, Value};
 
 pub const NAMES: &[&str] = &[
     "sec",
@@ -47,6 +47,10 @@ pub const NAMES: &[&str] = &[
     "pt1000inv",
     "dpflow",
     "dpflow_pc",
+    "znopen",
+    "znclosed",
+    "cohencoon",
+    "lambdatune",
 ];
 
 pub fn call(_it: &mut Interp, name: &str, args: &[Value], _nout: usize) -> Option<R<Vec<Value>>> {
@@ -194,6 +198,22 @@ fn rtd_temp(r: f64, r0: f64) -> f64 {
         }
         0.5 * (lo + hi)
     }
+}
+
+/// Reads an optional P/PI/PID controller type argument (default PID).
+fn pid_type(args: &[Value], idx: usize) -> String {
+    arg_str(args, idx).map(|s| s.trim().to_ascii_uppercase()).unwrap_or_else(|| "PID".to_string())
+}
+
+/// Builds a {Kp, Ti, Td, Ki, Kd} struct from the three standard-form gains.
+fn pid_struct(kp: f64, ti: f64, td: f64) -> Vec<Value> {
+    let ki = if ti.is_finite() && ti != 0.0 { kp / ti } else { 0.0 };
+    let kd = kp * td;
+    let mut m = Fields::new();
+    for (k, v) in [("Kp", kp), ("Ti", ti), ("Td", td), ("Ki", ki), ("Kd", kd)] {
+        m.insert(k.to_string(), Value::scalar(v));
+    }
+    vec![Value::Struct(Box::new(m))]
 }
 
 fn run(name: &str, args: &[Value]) -> R<Vec<Value>> {
@@ -385,6 +405,51 @@ fn run(name: &str, args: &[Value]) -> R<Vec<Value>> {
             let x = arg_m(args, 0, f)?;
             let qmax = arg_s(args, 1, f)?;
             Ok(nm(x.map(|q| (q / qmax).powi(2) * 100.0)))
+        }
+
+        // Sintonía de PID. Devuelven {Kp, Ti, Td, Ki, Kd}.
+        // Ziegler–Nichols en lazo abierto (curva de reacción FOPDT: K, retardo L, constante T).
+        "znopen" => {
+            let k = arg_s(args, 0, f)?;
+            let l = arg_s(args, 1, f)?;
+            let t = arg_s(args, 2, f)?;
+            let base = t / (k * l);
+            match pid_type(args, 3).as_str() {
+                "P" => Ok(pid_struct(base, f64::INFINITY, 0.0)),
+                "PI" => Ok(pid_struct(0.9 * base, 3.33 * l, 0.0)),
+                _ => Ok(pid_struct(1.2 * base, 2.0 * l, 0.5 * l)),
+            }
+        }
+        // Ziegler–Nichols en lazo cerrado (ganancia última Ku y periodo último Pu).
+        "znclosed" => {
+            let ku = arg_s(args, 0, f)?;
+            let pu = arg_s(args, 1, f)?;
+            match pid_type(args, 2).as_str() {
+                "P" => Ok(pid_struct(0.5 * ku, f64::INFINITY, 0.0)),
+                "PI" => Ok(pid_struct(0.45 * ku, pu / 1.2, 0.0)),
+                _ => Ok(pid_struct(0.6 * ku, pu / 2.0, pu / 8.0)),
+            }
+        }
+        // Cohen–Coon (curva de reacción FOPDT: K, retardo L, constante T).
+        "cohencoon" => {
+            let k = arg_s(args, 0, f)?;
+            let l = arg_s(args, 1, f)?;
+            let t = arg_s(args, 2, f)?;
+            let base = t / (k * l);
+            let r = l / t;
+            match pid_type(args, 3).as_str() {
+                "P" => Ok(pid_struct(base * (1.0 + r / 3.0), f64::INFINITY, 0.0)),
+                "PI" => Ok(pid_struct(base * (0.9 + r / 12.0), l * (30.0 + 3.0 * r) / (9.0 + 20.0 * r), 0.0)),
+                _ => Ok(pid_struct(base * (4.0 / 3.0 + r / 4.0), l * (32.0 + 6.0 * r) / (13.0 + 8.0 * r), l * 4.0 / (11.0 + 2.0 * r))),
+            }
+        }
+        // Lambda / IMC para un proceso FOPDT: PI con constante de lazo cerrado deseada lambda.
+        "lambdatune" => {
+            let k = arg_s(args, 0, f)?;
+            let l = arg_s(args, 1, f)?;
+            let t = arg_s(args, 2, f)?;
+            let lambda = arg_s(args, 3, f)?;
+            Ok(pid_struct(t / (k * (lambda + l)), t, 0.0))
         }
 
         _ => unreachable!("builtins_eng: {name}"),

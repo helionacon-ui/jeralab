@@ -891,6 +891,45 @@ pub(crate) const SUBJECTS: &[Subject] = &[
         ],
     },
     Subject {
+        name: "Sintonía de PID",
+        about: "Reglas clásicas para ajustar un PID: Ziegler–Nichols (lazo abierto y cerrado), Cohen–Coon y lambda/IMC. Para Regulación automática y Control por computador.",
+        examples: &[
+            Example {
+                title: "Ziegler–Nichols en lazo cerrado",
+                lines: &[
+                    ("Ku = 8; Pu = 2.5;", "ganancia y periodo últimos (del ensayo)"),
+                    ("s = znclosed(Ku, Pu, 'PID')", "parámetros del PID"),
+                    ("Kp = s.Kp, Ti = s.Ti, Td = s.Td", "léelos por separado"),
+                ],
+            },
+            Example {
+                title: "A partir de la curva de reacción (FOPDT)",
+                lines: &[
+                    ("K = 2; L = 0.5; T = 4;", "ganancia, retardo y constante del proceso"),
+                    ("zn = znopen(K, L, T, 'PID')", "Ziegler–Nichols en lazo abierto"),
+                    ("cc = cohencoon(K, L, T, 'PID')", "Cohen–Coon (suele quedar más fino)"),
+                ],
+            },
+            Example {
+                title: "Simular el lazo con el PID sintonizado",
+                lines: &[
+                    ("K=2; L=0.5; T=4; Gp = tf(K, [T 1]);", "proceso de primer orden"),
+                    ("s = znclosed(8, 2.5, 'PID'); C = pid(s.Kp, s.Ki, s.Kd);", "PID de Ziegler–Nichols"),
+                    ("Lazo = feedback(C*Gp, 1);", "lazo cerrado"),
+                    ("figure; step(Lazo); grid on; title('Respuesta con PID (ZN)')", "cómo responde"),
+                ],
+            },
+            Example {
+                title: "Sintonía lambda (más suave)",
+                lines: &[
+                    ("K=2; L=0.5; T=4;", "proceso FOPDT"),
+                    ("lam = lambdatune(K, L, T, 3)", "lambda = 3 s: respuesta suave"),
+                    ("Kp = lam.Kp, Ti = lam.Ti", "el PI resultante"),
+                ],
+            },
+        ],
+    },
+    Subject {
         name: "Señales y Fourier",
         about: "Espectro de una señal, FFT/IFFT, ondas y pulsos, fase y suavizado. Útil en Matemáticas III, circuitos en alterna, electrónica y regulación.",
         examples: &[

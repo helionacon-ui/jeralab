@@ -202,6 +202,16 @@ pub const REFERENCE: &[Section] = &[
         ],
     ),
     (
+        "Sintonía de PID",
+        "",
+        &[
+            ("znopen(K, L, T, 'PID')", "Ziegler–Nichols en lazo abierto (curva de reacción FOPDT). Devuelve Kp, Ti, Td, Ki, Kd."),
+            ("znclosed(Ku, Pu, 'PID')", "Ziegler–Nichols en lazo cerrado, con la ganancia última Ku y el periodo último Pu."),
+            ("cohencoon(K, L, T, 'PID')", "Sintonía de Cohen–Coon para un proceso de primer orden con retardo."),
+            ("lambdatune(K, L, T, lambda)", "Sintonía lambda/IMC (PI) con la constante de lazo cerrado deseada."),
+        ],
+    ),
+    (
         "Texto, celdas y estructuras",
         "",
         &[

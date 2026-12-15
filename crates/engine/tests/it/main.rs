@@ -1385,3 +1385,16 @@ fn thermocouple_k_and_flow() {
     assert!((num(&it, "q")[0] - 250.0).abs() < 1e-6);
     assert!((num(&it, "p")[0] - 25.0).abs() < 1e-6);
 }
+
+#[test]
+fn pid_tuning_rules() {
+    let it = run(
+        "c = znclosed(10, 2, 'PID'); kp = c.Kp; ti = c.Ti; td = c.Td; o = znopen(2, 0.5, 4, 'PID'); okp = o.Kp; lam = lambdatune(2, 0.5, 4, 2); lkp = lam.Kp; lti = lam.Ti;",
+    );
+    assert!(close(num(&it, "kp")[0], 6.0));
+    assert!(close(num(&it, "ti")[0], 1.0));
+    assert!(close(num(&it, "td")[0], 0.25));
+    assert!(close(num(&it, "okp")[0], 4.8));
+    assert!(close(num(&it, "lkp")[0], 0.8));
+    assert!(close(num(&it, "lti")[0], 4.0));
+}

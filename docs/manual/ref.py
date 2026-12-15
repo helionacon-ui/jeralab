@@ -147,6 +147,12 @@ REFERENCE = [
  ("pt100(T)   pt100inv(R)", "RTD Pt100: temperatura °C ↔ resistencia (ohmios). También pt1000 / pt1000inv."),
  ("dpflow(pc, qmax)   dpflow_pc(q, qmax)", "Caudal por presión diferencial (placa orificio): señal en % con raíz cuadrada."),
 ]),
+("Sintonía de PID", "", [
+ ("znopen(K, L, T, 'PID')", "Ziegler–Nichols en lazo abierto (curva de reacción FOPDT). Devuelve Kp, Ti, Td, Ki, Kd."),
+ ("znclosed(Ku, Pu, 'PID')", "Ziegler–Nichols en lazo cerrado, con la ganancia última Ku y el periodo último Pu."),
+ ("cohencoon(K, L, T, 'PID')", "Sintonía de Cohen–Coon para un proceso de primer orden con retardo."),
+ ("lambdatune(K, L, T, lambda)", "Sintonía lambda/IMC (PI) con la constante de lazo cerrado deseada."),
+]),
 ("Texto, celdas y estructuras", "", [
  ("strcat  [a b]  strjoin(c, ', ')  strsplit(s, ',')", "Unir y partir textos."),
  ("upper  lower  strtrim  strrep(s, a, b)", "Mayúsculas, minúsculas, quitar espacios, sustituir."),
