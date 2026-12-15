@@ -677,6 +677,20 @@ impl App {
         self.arm_run(src, true, format!("{name}.m"), Some(format!("{name}.m ejecutado")));
     }
 
+    /// Opens the script a deep-link slug names (see `examples::resolve`): loads it into the editor
+    /// and runs it, as if the user had opened it from Ayuda ▸ Ejemplos and pressed Run. Used by the
+    /// web build from the page URL, so a guide can link straight to its matching script. Returns
+    /// whether the slug matched a script.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn open_example_slug(&mut self, slug: &str) -> bool {
+        let Some((name, src)) = examples::resolve(slug) else { return false };
+        self.load_script(&name, src);
+        self.page = Page::Commands;
+        self.run_editor();
+        self.focus_prompt = true;
+        true
+    }
+
     /// Runs only the section around the cursor, like MATLAB's «Run Section»: a section runs from a
     /// line that starts with `%%` up to (but not including) the next such line.
     pub(crate) fn run_section(&mut self) {

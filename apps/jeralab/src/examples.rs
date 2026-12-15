@@ -62,6 +62,54 @@ pub(crate) fn programs_of(subject: &Subject) -> &'static [Program] {
     if subject.name == "Sistemas robotizados" { ROBOT_PROGRAMS } else { &[] }
 }
 
+/// A lowercase ASCII slug of a name: accents are folded, and every run of other characters
+/// becomes a single '-'. Used to address a subject or program from a link.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn slugify(s: &str) -> String {
+    let mut out = String::new();
+    let mut pending_dash = false;
+    for ch in s.chars() {
+        let c = match ch {
+            'á' | 'à' | 'ä' | 'â' | 'Á' | 'À' | 'Ä' | 'Â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'Ó' | 'Ò' | 'Ö' | 'Ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => 'u',
+            'ñ' | 'Ñ' => 'n',
+            other => other,
+        };
+        if c.is_ascii_alphanumeric() {
+            if pending_dash && !out.is_empty() {
+                out.push('-');
+            }
+            out.push(c.to_ascii_lowercase());
+            pending_dash = false;
+        } else {
+            pending_dash = true;
+        }
+    }
+    out
+}
+
+/// The script a deep-link slug points to: a robotics program by its file name, or a subject's
+/// example — `<subject-slug>` for its first example, `<subject-slug>.<n>` for the n-th (1-based).
+/// Returns the script's name (without .m) and its source text, ready for the editor.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn resolve(slug: &str) -> Option<(String, String)> {
+    let want = slug.trim();
+    if let Some(p) = ROBOT_PROGRAMS.iter().find(|p| slugify(p.name) == slugify(want)) {
+        return Some((p.name.to_string(), p.source.to_string()));
+    }
+    let (subject, idx) = match want.rsplit_once('.') {
+        Some((s, n)) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => (s, n.parse::<usize>().unwrap_or(1).saturating_sub(1)),
+        _ => (want, 0),
+    };
+    let subject_slug = slugify(subject);
+    let s = SUBJECTS.iter().find(|s| slugify(s.name) == subject_slug)?;
+    let e = s.examples.get(idx)?;
+    Some((e.title.to_lowercase().replace(' ', "_"), e.script()))
+}
+
 pub(crate) enum Action {
     Run,
     Edit,
@@ -1385,5 +1433,27 @@ mod tests {
         let mut it = Interp::new();
         it.run(&SUBJECTS[0].examples[0].script()).unwrap();
         assert!(it.vars.contains_key("idx"));
+    }
+
+    #[test]
+    fn slugify_folds_accents_and_spaces() {
+        assert_eq!(slugify("Ingeniería de control"), "ingenieria-de-control");
+        assert_eq!(slugify("Señales y Fourier"), "senales-y-fourier");
+        assert_eq!(slugify("dibujo_pos"), "dibujo-pos");
+    }
+
+    #[test]
+    fn resolve_finds_subjects_and_programs() {
+        // A subject slug resolves to its first example as a runnable script.
+        let (_, src) = resolve("ingenieria-de-control").expect("subject by slug");
+        let mut it = Interp::new();
+        it.run(&src).expect("the resolved example runs");
+        // An explicit example index within a subject.
+        assert!(resolve("matematicas-i.2").is_some());
+        // A robotics program by its file name.
+        let (name, _) = resolve("dibujo_pos").expect("program by name");
+        assert_eq!(name, "dibujo_pos");
+        // An unknown slug resolves to nothing.
+        assert!(resolve("no-existe-esta-asignatura").is_none());
     }
 }

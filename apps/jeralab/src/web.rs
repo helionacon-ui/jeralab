@@ -26,7 +26,12 @@ fn main() {
                 web_options,
                 Box::new(|cc| {
                     let platform = Box::new(web::WebPlatform::new(cc.egui_ctx.clone()));
-                    Ok(Box::new(jeralab::App::new(cc, platform, std::path::PathBuf::from("jeralab"))))
+                    let mut app = jeralab::App::new(cc, platform, std::path::PathBuf::from("jeralab"));
+                    // A guide can link straight to its script: .../jeralab/#ej=<slug>.
+                    if let Some(slug) = web::initial_example_slug() {
+                        app.open_example_slug(&slug);
+                    }
+                    Ok(Box::new(app))
                 }),
             )
             .await
@@ -46,6 +51,22 @@ mod web {
     thread_local! {
         /// A file the user picked, waiting for the next frame to be taken by `take_opened_file`.
         static PENDING: RefCell<Option<(String, Vec<u8>)>> = const { RefCell::new(None) };
+    }
+
+    /// The example/script slug given in the page URL fragment, if any: `#ej=<slug>` (also accepts
+    /// `#ejemplo=` and `#script=`). Slugs are ASCII, so no decoding is needed.
+    pub fn initial_example_slug() -> Option<String> {
+        let hash = web_sys::window()?.location().hash().ok()?;
+        let h = hash.trim_start_matches('#');
+        for key in ["ej=", "ejemplo=", "script="] {
+            if let Some(rest) = h.strip_prefix(key) {
+                let v = rest.split('&').next().unwrap_or("");
+                if !v.is_empty() {
+                    return Some(v.to_string());
+                }
+            }
+        }
+        None
     }
 
     pub struct WebPlatform {
