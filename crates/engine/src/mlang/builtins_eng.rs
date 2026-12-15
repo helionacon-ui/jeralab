@@ -11,7 +11,7 @@ use super::value::{Matrix, Value};
 
 pub const NAMES: &[&str] = &[
     "sec", "csc", "cot", "sech", "csch", "coth", "nthroot", "sinc", "unwrap", "sawtooth", "tripuls", "rectpuls", "bitand", "bitor", "bitxor",
-    "bitshift", "dec2hex", "hex2dec", "movmean", "fft", "ifft",
+    "bitshift", "dec2hex", "hex2dec", "movmean", "fft", "ifft", "scale", "rescale", "ma2pc", "pc2ma", "eng2ma", "ma2eng", "eng2pc", "pc2eng",
 ];
 
 pub fn call(_it: &mut Interp, name: &str, args: &[Value], _nout: usize) -> Option<R<Vec<Value>>> {
@@ -198,6 +198,55 @@ fn run(name: &str, args: &[Value]) -> R<Vec<Value>> {
                 }
             }
             Ok(vec![cm.into_value()])
+        }
+
+        // Instrumentación: escalar variables y señales (temperatura, caudal, presión…).
+        // Mapa lineal de [inlo,inhi] a [outlo,outhi].
+        "scale" => {
+            let x = arg_m(args, 0, f)?;
+            let il = arg_s(args, 1, f)?;
+            let ih = arg_s(args, 2, f)?;
+            let ol = arg_s(args, 3, f)?;
+            let oh = arg_s(args, 4, f)?;
+            Ok(nm(x.map(|v| ol + (v - il) / (ih - il) * (oh - ol))))
+        }
+        // Lleva el mínimo y el máximo de x al rango [a,b] (por defecto 0 a 1), como en MATLAB.
+        "rescale" => {
+            let x = arg_m(args, 0, f)?;
+            let (a, b) = if args.len() >= 3 { (arg_s(args, 1, f)?, arg_s(args, 2, f)?) } else { (0.0, 1.0) };
+            let lo = x.data.iter().cloned().fold(f64::INFINITY, f64::min);
+            let hi = x.data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let span = hi - lo;
+            Ok(nm(x.map(|v| if span == 0.0 { a } else { a + (v - lo) / span * (b - a) })))
+        }
+        // Lazo analógico 4-20 mA y porcentaje de span.
+        "ma2pc" => Ok(nm(arg_m(args, 0, f)?.map(|i| (i - 4.0) / 16.0 * 100.0))),
+        "pc2ma" => Ok(nm(arg_m(args, 0, f)?.map(|p| 4.0 + p / 100.0 * 16.0))),
+        // Entre valor de ingeniería (lo..hi) y los 4-20 mA del transmisor.
+        "eng2ma" => {
+            let x = arg_m(args, 0, f)?;
+            let lo = arg_s(args, 1, f)?;
+            let hi = arg_s(args, 2, f)?;
+            Ok(nm(x.map(|v| 4.0 + (v - lo) / (hi - lo) * 16.0)))
+        }
+        "ma2eng" => {
+            let x = arg_m(args, 0, f)?;
+            let lo = arg_s(args, 1, f)?;
+            let hi = arg_s(args, 2, f)?;
+            Ok(nm(x.map(|i| lo + (i - 4.0) / 16.0 * (hi - lo))))
+        }
+        // Entre valor de ingeniería (lo..hi) y el porcentaje de span.
+        "eng2pc" => {
+            let x = arg_m(args, 0, f)?;
+            let lo = arg_s(args, 1, f)?;
+            let hi = arg_s(args, 2, f)?;
+            Ok(nm(x.map(|v| (v - lo) / (hi - lo) * 100.0)))
+        }
+        "pc2eng" => {
+            let x = arg_m(args, 0, f)?;
+            let lo = arg_s(args, 1, f)?;
+            let hi = arg_s(args, 2, f)?;
+            Ok(nm(x.map(|p| lo + p / 100.0 * (hi - lo))))
         }
 
         _ => unreachable!("builtins_eng: {name}"),

@@ -830,6 +830,46 @@ pub(crate) const SUBJECTS: &[Subject] = &[
         }],
     },
     Subject {
+        name: "Instrumentación y señales",
+        about: "Escalado de variables y señales de proceso (temperatura, caudal, presión): 4-20 mA, porcentaje de span y lazos de control. Para Instrumentación, Automatización y Regulación.",
+        examples: &[
+            Example {
+                title: "Sensor de temperatura (4-20 mA)",
+                lines: &[
+                    ("T = 65; Tmin = 0; Tmax = 100;", "sensor de 0 a 100 °C, lectura 65 °C"),
+                    ("i = eng2ma(T, Tmin, Tmax)", "corriente que da el transmisor (mA)"),
+                    ("pc = eng2pc(T, Tmin, Tmax)", "porcentaje de span (%)"),
+                    ("Tr = ma2eng(12, Tmin, Tmax)", "12 mA equivalen a… (media escala)"),
+                ],
+            },
+            Example {
+                title: "Transmisor de caudal",
+                lines: &[
+                    ("q = [0 50 100 150 200]; qmin = 0; qmax = 200;", "lecturas de caudal (m³/h)"),
+                    ("ima = eng2ma(q, qmin, qmax)", "corriente de cada lectura"),
+                    ("figure; plot(q, ima); grid on; xlabel('m^3/h'); ylabel('mA'); title('Transmisor de caudal')", "recta 4-20 mA"),
+                ],
+            },
+            Example {
+                title: "Escalado genérico y normalizar",
+                lines: &[
+                    ("v = [12 15 18 21];", "una variable de proceso"),
+                    ("u = scale(v, 10, 25, 0, 100)", "la paso a 0-100 % entre 10 y 25"),
+                    ("rescale(v)", "normaliza min…max a 0…1"),
+                ],
+            },
+            Example {
+                title: "Lazo de control de temperatura",
+                lines: &[
+                    ("SP = 70; PV = 64; e = SP - PV", "setpoint, variable de proceso y error (°C)"),
+                    ("Gp = tf(1, [50 1]);", "proceso térmico de primer orden (τ = 50 s)"),
+                    ("Kp = 5; Lazo = feedback(Kp*Gp, 1);", "lazo cerrado con control proporcional"),
+                    ("figure; step(70*Lazo); grid on; title('Alcanzando el setpoint')", "cómo llega a 70 °C"),
+                ],
+            },
+        ],
+    },
+    Subject {
         name: "Señales y Fourier",
         about: "Espectro de una señal, FFT/IFFT, ondas y pulsos, fase y suavizado. Útil en Matemáticas III, circuitos en alterna, electrónica y regulación.",
         examples: &[

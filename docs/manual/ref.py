@@ -137,6 +137,13 @@ REFERENCE = [
  ("rectpuls(t,w)   tripuls(t,w)", "Pulso rectangular y triangular de anchura w (por defecto 1), centrados en 0."),
  ("movmean(x, k)", "Media móvil con ventana de k muestras (suaviza una señal)."),
 ]),
+("Instrumentación y escalado", "", [
+ ("scale(x, e0, e1, s0, s1)", "Mapa lineal de un rango [e0,e1] a otro [s0,s1] (p. ej. 0-100 °C a 4-20 mA)."),
+ ("rescale(x)   rescale(x, a, b)", "Lleva el mínimo y el máximo de x a [0,1] o a [a,b]."),
+ ("eng2ma(x, lo, hi)   ma2eng(i, lo, hi)", "Entre valor de ingeniería (temperatura, caudal…) y los 4-20 mA del transmisor."),
+ ("eng2pc(x, lo, hi)   pc2eng(p, lo, hi)", "Entre valor de ingeniería y el porcentaje de span."),
+ ("ma2pc(i)   pc2ma(p)", "Entre 4-20 mA y 0-100 %."),
+]),
 ("Texto, celdas y estructuras", "", [
  ("strcat  [a b]  strjoin(c, ', ')  strsplit(s, ',')", "Unir y partir textos."),
  ("upper  lower  strtrim  strrep(s, a, b)", "Mayúsculas, minúsculas, quitar espacios, sustituir."),

@@ -1343,3 +1343,25 @@ fn fft_impulse_is_flat_and_ifft_inverts() {
     let z = num(&it, "z");
     assert!(close(z[0], 1.0) && close(z[1], 2.0) && close(z[2], 3.0) && close(z[3], 4.0));
 }
+
+#[test]
+fn instrumentation_scaling() {
+    let it = run("s = scale([0 50 100], 0, 100, 4, 20); r = rescale([2 4 6]); r2 = rescale([2 4 6], 0, 100);");
+    let s = num(&it, "s");
+    assert!(close(s[0], 4.0) && close(s[1], 12.0) && close(s[2], 20.0));
+    let r = num(&it, "r");
+    assert!(close(r[0], 0.0) && close(r[1], 0.5) && close(r[2], 1.0));
+    let r2 = num(&it, "r2");
+    assert!(close(r2[0], 0.0) && close(r2[1], 50.0) && close(r2[2], 100.0));
+}
+
+#[test]
+fn ma_percent_engineering_conversions() {
+    let it = run("a = ma2pc(12); b = pc2ma(50); c = eng2ma(50, 0, 100); d = ma2eng(12, 0, 100); e = eng2pc(25, 0, 50); g = pc2eng(50, 0, 50);");
+    assert!(close(num(&it, "a")[0], 50.0));
+    assert!(close(num(&it, "b")[0], 12.0));
+    assert!(close(num(&it, "c")[0], 12.0));
+    assert!(close(num(&it, "d")[0], 50.0));
+    assert!(close(num(&it, "e")[0], 50.0));
+    assert!(close(num(&it, "g")[0], 25.0));
+}
