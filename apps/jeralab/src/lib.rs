@@ -681,8 +681,7 @@ impl App {
     /// and runs it, as if the user had opened it from Ayuda ▸ Ejemplos and pressed Run. Used by the
     /// web build from the page URL, so a guide can link straight to its matching script. Returns
     /// whether the slug matched a script.
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn open_example_slug(&mut self, slug: &str) -> bool {
+    pub fn open_example_slug(&mut self, slug: &str) -> bool {
         let Some((name, src)) = examples::resolve(slug) else { return false };
         self.load_script(&name, src);
         self.page = Page::Commands;

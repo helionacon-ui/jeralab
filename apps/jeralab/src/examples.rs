@@ -64,8 +64,7 @@ pub(crate) fn programs_of(subject: &Subject) -> &'static [Program] {
 
 /// A lowercase ASCII slug of a name: accents are folded, and every run of other characters
 /// becomes a single '-'. Used to address a subject or program from a link.
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn slugify(s: &str) -> String {
+pub fn slugify(s: &str) -> String {
     let mut out = String::new();
     let mut pending_dash = false;
     for ch in s.chars() {
@@ -94,8 +93,7 @@ pub(crate) fn slugify(s: &str) -> String {
 /// The script a deep-link slug points to: a robotics program by its file name, or a subject's
 /// example — `<subject-slug>` for its first example, `<subject-slug>.<n>` for the n-th (1-based).
 /// Returns the script's name (without .m) and its source text, ready for the editor.
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn resolve(slug: &str) -> Option<(String, String)> {
+pub fn resolve(slug: &str) -> Option<(String, String)> {
     let want = slug.trim();
     if let Some(p) = ROBOT_PROGRAMS.iter().find(|p| slugify(p.name) == slugify(want)) {
         return Some((p.name.to_string(), p.source.to_string()));
