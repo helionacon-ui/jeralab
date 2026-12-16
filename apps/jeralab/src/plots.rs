@@ -325,12 +325,11 @@ impl App {
             PlotId::Figure(k) => format!("figura_{}", k + 1),
             PlotId::Scope(_) => format!("{}_osciloscopio", self.diagram.name),
         };
-        let path = self.store.image_path(&name);
         let out = self.png_out.clone();
         ctx.request_screenshot(move |img| {
-            let r = save_region_png(&img, [x, y, w, h], &path);
+            let r = encode_region_png(&img, [x, y, w, h]).map(|bytes| (name.clone(), bytes));
             if let Ok(mut g) = out.lock() {
-                *g = Some(r.map(|()| path));
+                *g = Some(r);
             }
         });
     }
@@ -612,7 +611,11 @@ fn settings_ui(ui: &mut egui::Ui, set: &mut PlotSettings, source: &Figure) {
 }
 
 /// Crops the window pixels to `[x, y, w, h]` and writes them as a PNG.
-fn save_region_png(img: &egui::ColorImage, [x, y, w, h]: [usize; 4], path: &std::path::Path) -> Result<(), String> {
+/// Crops the captured window image to the plot rectangle and encodes it as PNG bytes. Works the
+/// same on every platform; the caller decides whether to download them (web) or save them to a
+/// file (desktop/Android).
+fn encode_region_png(img: &egui::ColorImage, [x, y, w, h]: [usize; 4]) -> Result<Vec<u8>, String> {
+    use image::ImageEncoder;
     let [iw, ih] = img.size;
     let (w, h) = (w.min(iw.saturating_sub(x)), h.min(ih.saturating_sub(y)));
     if w == 0 || h == 0 {
@@ -625,10 +628,11 @@ fn save_region_png(img: &egui::ColorImage, [x, y, w, h]: [usize; 4], path: &std:
             buf.extend_from_slice(&[c.r(), c.g(), c.b(), 255]);
         }
     }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    image::save_buffer(path, &buf, w as u32, h as u32, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(&buf, w as u32, h as u32, image::ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 #[cfg(test)]

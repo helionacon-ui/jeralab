@@ -180,6 +180,10 @@ pub(crate) struct Pending {
     vars: std::collections::BTreeMap<String, jeralab_engine::mlang::Value>,
 }
 
+/// A captured figure PNG waiting to be handled on the next frame: `Ok((base name, bytes))` or an
+/// error. Filled by the screenshot callback, which runs off the main thread.
+pub(crate) type PngOut = Arc<Mutex<Option<Result<(String, Vec<u8>), String>>>>;
+
 /// A run queued to start on the next frame, so the status bar can paint «Cargando… <nombre>»
 /// before the (blocking) execution freezes the frame. `label` is the script or command shown
 /// while it runs; `done_msg` is the status to set when it finishes without error.
@@ -273,8 +277,9 @@ pub struct App {
     pub(crate) fig_edit_bufs: HashMap<usize, String>,
     /// Animation state of a figure that has frames: (current frame, playing, frame count).
     pub(crate) anim: HashMap<PlotId, (usize, bool, usize)>,
-    /// Where a figure PNG save landed (set by the screenshot callback, read on the next frame).
-    pub(crate) png_out: Arc<Mutex<Option<Result<PathBuf, String>>>>,
+    /// A captured figure PNG (base name, bytes), set by the screenshot callback and handled on the
+    /// next frame: downloaded on the web, saved to «exportados» on desktop/Android.
+    pub(crate) png_out: PngOut,
     /// A figure the user asked to save as PNG, handled after it is drawn.
     pub(crate) save_plot_png: Option<PlotId>,
     /// What the user typed in the Ayuda command search.
@@ -1589,9 +1594,22 @@ impl eframe::App for App {
         }
         if let Some(done) = self.png_out.lock().ok().and_then(|mut g| g.take()) {
             match done {
-                Ok(p) => {
-                    let shown = self.store.display(&p);
-                    self.say(format!("Figura guardada: {shown}"), false);
+                Ok((name, bytes)) => {
+                    if self.platform.has_downloads() {
+                        let file = format!("{name}.png");
+                        match self.platform.export_to_downloads(&file, &bytes) {
+                            Ok(_) => self.say(format!("Descargada {file}"), false),
+                            Err(e) => self.say(format!("No se pudo descargar la imagen: {e}"), true),
+                        }
+                    } else {
+                        match self.store.write_bytes(&name, "png", &bytes) {
+                            Ok(p) => {
+                                let shown = self.store.display(&p);
+                                self.say(format!("Figura guardada: {shown}"), false);
+                            }
+                            Err(e) => self.say(format!("No se pudo guardar la imagen: {e}"), true),
+                        }
+                    }
                 }
                 Err(e) => self.say(format!("No se pudo guardar la imagen: {e}"), true),
             }
