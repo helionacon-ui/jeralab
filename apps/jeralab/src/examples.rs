@@ -57,9 +57,27 @@ pub(crate) const ROBOT_PROGRAMS: &[Program] = &[
     ),
 ];
 
+/// Exam programs of digital control, solved and commented section by section.
+pub(crate) const CXC_PROGRAMS: &[Program] = &[
+    Program {
+        name: "ep2_parcial",
+        about: "Segundo parcial resuelto: lazo con tres muestreadores, desplazamiento en z y aliasing, y Ragazzini con su ecuación en diferencias.",
+        source: include_str!("../assets/cxc/ep2_parcial.m"),
+    },
+    Program {
+        name: "ep2_practicas",
+        about: "Examen de prácticas 2: convolución con índices y forma directa II traspuesta frente a H(z), también como modelo de bloques.",
+        source: include_str!("../assets/cxc/ep2_practicas.m"),
+    },
+];
+
 /// The programs shown after the examples of a subject.
 pub(crate) fn programs_of(subject: &Subject) -> &'static [Program] {
-    if subject.name == "Sistemas robotizados" { ROBOT_PROGRAMS } else { &[] }
+    match subject.name {
+        "Sistemas robotizados" => ROBOT_PROGRAMS,
+        "Control por computador" => CXC_PROGRAMS,
+        _ => &[],
+    }
 }
 
 /// A lowercase ASCII slug of a name: accents are folded, and every run of other characters
@@ -95,7 +113,7 @@ pub fn slugify(s: &str) -> String {
 /// Returns the script's name (without .m) and its source text, ready for the editor.
 pub fn resolve(slug: &str) -> Option<(String, String)> {
     let want = slug.trim();
-    if let Some(p) = ROBOT_PROGRAMS.iter().find(|p| slugify(p.name) == slugify(want)) {
+    if let Some(p) = ROBOT_PROGRAMS.iter().chain(CXC_PROGRAMS).find(|p| slugify(p.name) == slugify(want)) {
         return Some((p.name.to_string(), p.source.to_string()));
     }
     let (subject, idx) = match want.rsplit_once('.') {
@@ -1424,6 +1442,29 @@ mod tests {
         it.fire_control(sliders[0]).unwrap();
         assert!(it.controls.iter().any(|c| c.strings.first().is_some_and(|t| t == "0.00")));
         assert_ne!(drawing(&it), before, "the arm did not move");
+    }
+
+    #[test]
+    fn exam_programs_of_digital_control_run_and_open_by_link() {
+        for p in CXC_PROGRAMS {
+            let (name, src) = resolve(&slugify(p.name)).unwrap_or_else(|| panic!("no link for {}", p.name));
+            assert_eq!(name, p.name);
+            let mut it = Interp::new();
+            if let Err(e) = it.run(&src) {
+                panic!("{}: {e}", p.name);
+            }
+            let out = it.take_output();
+            if p.name == "ep2_parcial" {
+                // Ragazzini: the controller and the closed loop it gives back.
+                assert!(out.contains("0.2 z^2 - 0.14 z + 0.02") && out.contains("z^2 - 0.6 z - 0.4"), "{out}");
+                assert!(out.contains("diferencia = ") && it.figures.len() == 3);
+            } else {
+                // The convolution and the transposed form matching H(z), as code and as blocks.
+                assert!(out.contains("1   3   4   4   2   1") && out.contains("diferencia_maxima = 0"), "{out}");
+                assert_eq!(it.figures.len(), 3);
+            }
+        }
+        assert_eq!(programs_of(SUBJECTS.iter().find(|s| s.name == "Control por computador").unwrap()).len(), 2);
     }
 
     #[test]

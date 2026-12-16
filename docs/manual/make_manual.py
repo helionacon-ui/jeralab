@@ -344,7 +344,11 @@ def build(runner, out_path):
             "por cero).", small),
           table([["Grupo", "Bloque", "Parámetros"]] + [list(b) for b in BLOCKS], [30 * mm, 58 * mm, W - 88 * mm]),
           P("Modelos de ejemplo (menú «Modelo» o pestaña MODELO de la cinta): <font name='Mono'>primer_orden</font>, <font name='Mono'>lazo_pid</font>, "
-            "<font name='Mono'>masa_muelle</font> y <font name='Mono'>control_digital</font>.", small),
+            "<font name='Mono'>masa_muelle</font>, <font name='Mono'>control_digital</font> y <font name='Mono'>ep2_directa_ii_t</font> "
+            "(la forma directa II traspuesta de un sistema de segundo orden, hecha con retardos, ganancias y sumas junto a la misma H(z) en un solo bloque). "
+            "En «Ayuda y ejemplos», Control por computador trae además dos programas de examen resueltos y comentados por secciones: "
+            "<font name='Mono'>ep2_parcial</font> y <font name='Mono'>ep2_practicas</font>; una guía los abre con un enlace "
+            "<font name='Mono'>…/jeralab/#ej=ep2-parcial</font>.", small),
           PageBreak()]
 
     # ----- 4 -----

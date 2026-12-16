@@ -508,6 +508,19 @@ fn a_model_runs_from_a_script() {
 }
 
 #[test]
+fn transposed_direct_form_ii_model_matches_its_transfer_function() {
+    // H(z) = 0.5/(z² − z + 0.5) built from delays, gains and sums, next to the same H(z) as one
+    // block: at every sample both give the step response 0, 0, 0.5, 1, 1.25, 1.25, 1.125…
+    let it = run("out = sim('ep2_directa_ii_t'); t = out.tout; Y = out.simout; \
+                  k = zeros(1, 9); for n = 0:8, k(n+1) = find(t >= n + 0.05, 1); end; \
+                  a = Y(k, 1)'; b = Y(k, 2)';");
+    let want = [0.0, 0.0, 0.5, 1.0, 1.25, 1.25, 1.125, 1.0, 0.9375];
+    for (i, w) in want.iter().enumerate() {
+        assert!(close(num(&it, "a")[i], *w) && close(num(&it, "b")[i], *w), "sample {i}");
+    }
+}
+
+#[test]
 fn transforms_and_equations_take_letters_as_coefficients() {
     let it = run(
         "syms a b c w t s x n z wn zeta K; f1 = laplace(exp(-a*t)); f2 = laplace(sin(w*t)); g1 = ilaplace(1/(s+a)); g2 = ilaplace(w/(s^2+w^2)); z1 = ztrans(a^n); r = solve(a*x + b == 0, x); q = int(a*x^2 + b, x); e = int(exp(-a*t), t); y = ilaplace(wn^2/(s*(s^2 + 2*zeta*wn*s + wn^2))); yv = double(subs(subs(subs(y, wn, 2), zeta, 0.5), t, 1)); [ys, ts] = step(tf(4, [1 2 4]), 0:0.5:1); h = ilaplace(1/((s+a)*(s+b))); hv = double(subs(subs(subs(h, a, 1), b, 3), t, 0.7)); rr = solve(a*x^2 + b*x + c, x); r1 = double(subs(subs(subs(rr(1), a, 1), b, -3), c, 2));",
