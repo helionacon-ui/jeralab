@@ -80,6 +80,7 @@ const HINTS: &[(&str, &str)] = &[
     ("impulse", "impulse(G)  ·  [y, t] = impulse(G)"),
     ("lsim", "lsim(G, u, t)  ·  y = lsim(G, u, t)"),
     ("bode", "bode(G)  ·  bode(G, w)  ·  [mag, fase, w] = bode(G)"),
+    ("bodeasin", "bodeasin(G)  ·  bodeasin(G, [w1 w2])  ·  [dB, fase, w] = bodeasin(G)"),
     ("margin", "margin(G) dibuja  ·  [Gm, Pm, Wcg, Wcp] = margin(G)"),
     ("nyquist", "nyquist(G)  ·  [re, im, w] = nyquist(G)"),
     ("rlocus", "rlocus(G)  ·  r = rlocus(G, k)"),

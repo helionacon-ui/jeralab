@@ -49,6 +49,7 @@ pub const NAMES: &[&str] = &[
     "bode",
     "bodeplot",
     "bodemag",
+    "bodeasin",
     "nyquist",
     "nyquistplot",
     "nichols",
@@ -911,6 +912,40 @@ fn call_inner(it: &mut Interp, name: &str, args: &[Value], nout: usize) -> R<Vec
                 return Ok(vec![col(mag), col(phase), col(grid)]);
             }
             bode_plot(it, &systems, w.as_deref(), name == "bodemag", None)?;
+            Ok(Vec::new())
+        }
+        "bodeasin" => {
+            // The Bode diagram with its straight-line approximation over it.
+            let s = match args.first() {
+                Some(Value::Sys(s)) => (**s).clone(),
+                _ => return Err("bodeasin: give a system".into()),
+            };
+            let grid = match args.get(1) {
+                Some(Value::Num(m)) if m.len() == 2 => {
+                    let (a, bb) = (m.data[0].log10(), m.data[1].log10());
+                    (0..500).map(|k| 10f64.powf(a + (bb - a) * k as f64 / 499.0)).collect()
+                }
+                Some(Value::Num(m)) if m.len() > 2 => m.data.clone(),
+                _ => freq::auto_grid(&s, 500),
+            };
+            let (mag, phase) = freq::bode_asymptotes(&s, &grid)?;
+            if nout >= 1 {
+                return Ok(vec![col(mag), col(phase), col(grid)]);
+            }
+            bode_plot(it, std::slice::from_ref(&s), Some(&grid), false, Some("Bode: real y asintótico".into()))?;
+            let fig = it.figures.last_mut().ok_or("bodeasin: no figure")?;
+            for (k, y) in [mag, phase].into_iter().enumerate() {
+                let mut line = Series::line(grid.clone(), y);
+                line.dashed = true;
+                line.color = Some('r');
+                line.label = Some("asintótico".into());
+                if let Some((_, ax)) = fig.axes.get_mut(k) {
+                    if let Some(real) = ax.series.first_mut() {
+                        real.label = Some("real".into());
+                    }
+                    ax.series.push(line);
+                }
+            }
             Ok(Vec::new())
         }
         "margin" | "allmargin" => {

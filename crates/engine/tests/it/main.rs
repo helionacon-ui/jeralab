@@ -1477,3 +1477,24 @@ fn anon_callback_over_nested_function_reaches_live_workspace() {
         "both elbow solutions reach the same point ({reach_before:?} -> {reach_after:?})"
     );
 }
+
+#[test]
+fn bodeasin_draws_the_straight_lines_of_a_hand_made_bode() {
+    // 100/(s+10): 20 dB flat up to 10 rad/s, then −20 dB per decade; the phase goes from 0° at
+    // 1 rad/s to −90° at 100 rad/s, −45° at the corner.
+    let it = run("G = tf(100, [1 10]); [m, p, w] = bodeasin(G, [1 10 100 1000]);");
+    let (m, p) = (num(&it, "m"), num(&it, "p"));
+    assert!(close(m[0], 20.0) && close(m[1], 20.0) && close(m[2], 0.0) && close(m[3], -20.0), "{m:?}");
+    assert!(close(p[0], 0.0) && close(p[1], -45.0) && close(p[2], -90.0) && close(p[3], -90.0), "{p:?}");
+    // An integrator and a zero: −20 dB/decade from the start, flat after the zero at 10.
+    let it = run("[m, p] = bodeasin(tf([1 10], [1 0]), [0.1 1 10 100]);");
+    let (m, p) = (num(&it, "m"), num(&it, "p"));
+    assert!(close(m[0], 40.0) && close(m[1], 20.0) && close(m[2], 0.0) && close(m[3], 0.0), "{m:?}");
+    assert!(close(p[0], -90.0) && close(p[2], -45.0) && close(p[3], 0.0), "{p:?}");
+    // With no outputs it draws both: the true curve and the dashed lines, in the two plots.
+    let it = run("bodeasin(tf(1, [1 2 100]))");
+    let f = &it.figures[0];
+    assert_eq!(f.axes.len(), 2);
+    assert!(f.axes.iter().all(|(_, a)| a.series.len() == 2 && a.series[1].dashed));
+    assert!(Interp::new().run("bodeasin(tf(1, [1 -0.5], 0.1))").unwrap_err().to_string().contains("continuous"));
+}

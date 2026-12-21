@@ -1121,6 +1121,7 @@ pub(crate) const SUBJECTS: &[Subject] = &[
                 lines: &[
                     ("G = tf(4, [1 2 0]);", "planta con integrador"),
                     ("figure; bode(G); grid on", "módulo y fase"),
+                    ("figure; bodeasin(G)", "el mismo Bode con las rectas que se dibujan a mano"),
                     ("[Gm, Pm, Wcg, Wcp] = margin(G); [Pm Wcp]", "debe salir 51.83 grados y 1.5723 rad/s"),
                     ("figure; margin(G)", "Bode con los márgenes marcados"),
                     ("figure; nyquist(G)", "diagrama de Nyquist"),

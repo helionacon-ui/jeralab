@@ -254,6 +254,7 @@ REFERENCE = [
  ("damp(G)   [wn, zeta, p] = damp(G)", "Amortiguamiento y frecuencia natural de cada polo."),
  ("dcgain(G)   isstable(G)   order(G)", "Ganancia estática, estabilidad, orden."),
  ("bode(G)   bode(G, w)   [mag, fase, w] = bode(G)", "Diagrama de Bode; bodemag solo el módulo."),
+ ("bodeasin(G)   [dB, fase, w] = bodeasin(G)", "Bode con su aproximación por rectas encima (la que se dibuja a mano): quiebros de 20 dB/década en cada polo y cero, y 90° de fase entre una décima y diez veces su frecuencia. Solo sistemas continuos."),
  ("margin(G)   [Gm, Pm, Wcg, Wcp] = margin(G)", "Márgenes de ganancia y fase; allmargin da todos."),
  ("nyquist(G)   nichols(G)   sigma(G)", "Otros diagramas de frecuencia."),
  ("bandwidth(G)   getpeakgain(G)   norm(G)   norm(G, inf)", "Ancho de banda, pico de resonancia y normas H2 y H∞."),

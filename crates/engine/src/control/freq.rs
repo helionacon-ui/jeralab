@@ -53,6 +53,58 @@ pub fn auto_grid(sys: &Sys, points: usize) -> Vec<f64> {
     (0..points).map(|k| 10f64.powf(a + (b - a) * k as f64 / (points - 1).max(1) as f64)).collect()
 }
 
+/// The straight-line Bode diagram of a continuous system, as it is drawn by hand: magnitude in
+/// dB and phase in degrees at each frequency of `w`. Every pole and zero bends the magnitude by
+/// 20 dB per decade at its corner frequency and turns the phase 90° between a tenth of it and
+/// ten times it; those at the origin slope and turn from the start.
+pub fn bode_asymptotes(sys: &Sys, w: &[f64]) -> R<(Vec<f64>, Vec<f64>)> {
+    if sys.is_discrete() {
+        return Err("bodeasin: only for continuous systems".into());
+    }
+    let (zeros, poles, k) = sys.zpk_data()?;
+    // The gain left when every root away from the origin is written as (1 − s/r).
+    let mut gain = k;
+    for (roots, power) in [(&zeros, 1), (&poles, -1)] {
+        for r in roots.iter().filter(|r| r.abs() > 1e-9) {
+            gain *= r.abs().powi(power);
+            if r.re > 0.0 && r.im.abs() < 1e-9 * r.abs() {
+                gain = -gain;
+            }
+        }
+    }
+    let mut mag = Vec::with_capacity(w.len());
+    let mut phase = Vec::with_capacity(w.len());
+    for &wk in w {
+        let (mut db, mut deg) = (20.0 * gain.abs().max(1e-300).log10(), if gain < 0.0 { 180.0 } else { 0.0 });
+        for (roots, sign) in [(&zeros, 1.0), (&poles, -1.0)] {
+            for r in roots.iter() {
+                let corner = r.abs();
+                if corner <= 1e-9 {
+                    db += sign * 20.0 * wk.log10();
+                    deg += sign * 90.0;
+                    continue;
+                }
+                if wk > corner {
+                    db += sign * 20.0 * (wk / corner).log10();
+                }
+                // To the left of the imaginary axis a zero leads and a pole lags; to the right,
+                // the other way round.
+                let turn = if r.re > 0.0 { -90.0 } else { 90.0 };
+                let along = ((wk / corner).log10() + 1.0) / 2.0;
+                deg += sign * turn * along.clamp(0.0, 1.0);
+            }
+        }
+        mag.push(db);
+        phase.push(deg);
+    }
+    // The same turn of 360° as the true curve, so that the two lie together.
+    if let (Some(&first), Ok((_, real, _))) = (phase.first(), bode(sys, &w[..w.len().min(1)])) {
+        let shift = ((real.first().copied().unwrap_or(first) - first) / 360.0).round() * 360.0;
+        phase.iter_mut().for_each(|p| *p += shift);
+    }
+    Ok((mag, phase))
+}
+
 /// Magnitude (absolute), phase in degrees (continuous, unwrapped) and the frequency response.
 pub fn bode(sys: &Sys, w: &[f64]) -> R<(Vec<f64>, Vec<f64>, Vec<C>)> {
     let mut h = Vec::with_capacity(w.len());

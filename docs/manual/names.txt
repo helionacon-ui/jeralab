@@ -556,3 +556,4 @@ zpk
 zpkdata
 zscore
 ztrans
+bodeasin
