@@ -1,0 +1,73 @@
+I/SdkSandboxManager(  510): No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10141, mPackageName='io.github.helionacon.jeralab, mAppProcessToken='null'}
+D/CarrierSvcBindHelper( 1003): onPackageAdded: io.github.helionacon.jeralab
+D/ImsResolver( 1003): maybeAddedImsService, packageName: io.github.helionacon.jeralab
+D/CarrierSvcBindHelper( 1003): onPackageModified: io.github.helionacon.jeralab
+D/ImsResolver( 1003): maybeAddedImsService, packageName: io.github.helionacon.jeralab
+D/AndroidRuntime( 2364): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+I/AndroidRuntime( 2364): Using default boot image
+I/AndroidRuntime( 2364): Leaving lock profiling enabled
+D/AndroidRuntime( 2364): Calling main entry com.android.commands.monkey.Monkey
+W/Monkey  ( 2364): args: [-p, io.github.helionacon.jeralab, -c, android.intent.category.LAUNCHER, 1]
+W/Monkey  ( 2364):  arg: "io.github.helionacon.jeralab"
+W/Monkey  ( 2364): data="io.github.helionacon.jeralab"
+V/SplashScreenExceptionList(  510): SplashScreen checking exception for package io.github.helionacon.jeralab (target sdk:35) -> false
+I/ActivityTaskManager(  510): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=io.github.helionacon.jeralab/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+V/WindowManagerShell(  803): Transition requested: android.os.BinderProxy@aedbf17 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=io.github.helionacon.jeralab/.MainActivity } baseActivity=ComponentInfo{io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity} topActivity=ComponentInfo{io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity} origActivity=null realActivity=ComponentInfo{io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity} numActivities=1 lastActiveTime=41181 supportsMultiWindow=true resizeMode=2 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@a3d8f04} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{ee14ced io.github.helionacon.jeralab.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+I/ActivityManager(  510): Start proc 2393:io.github.helionacon.jeralab/u0a141 for next-top-activity {io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity}
+I/AndroidRuntime( 2364): VM exiting with result code 0.
+D/CoreBackPreview(  510): Window{609a7f9 u0 Splash Screen io.github.helionacon.jeralab}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@bcea54a, mPriority=0, mIsAnimationCallback=false}
+I/ionacon.jeralab( 2393): Using CollectorTypeCC GC.
+W/ionacon.jeralab( 2393): Unexpected CPU variant for x86: x86_64.
+W/ionacon.jeralab( 2393): Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, tremont, kabylake, default
+V/WindowManager(  510): Sent Transition #7 createdAt=12-21 17:57:34.290 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=io.github.helionacon.jeralab/.MainActivity } baseActivity=ComponentInfo{io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity} topActivity=ComponentInfo{io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity} origActivity=null realActivity=ComponentInfo{io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity} numActivities=1 lastActiveTime=41181 supportsMultiWindow=true resizeMode=2 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{ed9cc16 Task{206bab6 #8 type=standard A=10141:io.github.helionacon.jeralab}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{deec997 io.github.helionacon.jeralab.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+V/WindowManager(  510):     info={id=7 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{RemoteToken{ed9cc16 Task{206bab6 #8 type=standard A=10141:io.github.helionacon.jeralab}}} m=OPEN f=NONE leash=Surface(name=Task=8)/@0x7e065d8 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0},{WCT{RemoteToken{1e20784 Task{e25c7f #1 type=home}}} m=TO_BACK f=SHOW_WALLPAPER leash=Surface(name=Task=1)/@0x9d2ad46 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+E/ionacon.jeralab( 2393): Not starting debugger since process cannot load the jdwp agent.
+D/nativeloader( 2393): Configuring clns-6 for other apk /data/app/~~7HzqYANVi_Q7myzeJXlL4Q==/io.github.helionacon.jeralab-TJGLwrxNZhjGMfO3PbTLtg==/base.apk. target_sdk_version=35, uses_libraries=, library_path=/data/app/~~7HzqYANVi_Q7myzeJXlL4Q==/io.github.helionacon.jeralab-TJGLwrxNZhjGMfO3PbTLtg==/lib/x86_64:/data/app/~~7HzqYANVi_Q7myzeJXlL4Q==/io.github.helionacon.jeralab-TJGLwrxNZhjGMfO3PbTLtg==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/io.github.helionacon.jeralab
+V/GraphicsEnvironment( 2393): ANGLE GameManagerService for io.github.helionacon.jeralab: false
+V/GraphicsEnvironment( 2393): io.github.helionacon.jeralab is not listed in per-application setting
+D/CoreBackPreview(  510): Window{dffc423 u0 io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@1e696d9, mPriority=0, mIsAnimationCallback=false}
+I/ActivityTaskManager(  510): Displayed io.github.helionacon.jeralab/.MainActivity for user 0: +610ms
+I/ImeTracker(  510): io.github.helionacon.jeralab:65c04821: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+I/ImeTracker(  510): io.github.helionacon.jeralab:65c04821: onCancelled at PHASE_SERVER_SHOULD_HIDE
+W/InputManager-JNI(  510): Input channel object '609a7f9 Splash Screen io.github.helionacon.jeralab (client)' was disposed without first being removed with the input manager!
+D/CoreBackPreview(  510): Window{609a7f9 u0 Splash Screen io.github.helionacon.jeralab EXITING}: Setting back callback null
+I/ImeTracker( 2393): io.github.helionacon.jeralab:5e795f04: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+I/ImeTracker( 2393): io.github.helionacon.jeralab:a05b45d8: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+D/CoreBackPreview(  510): Window{dffc423 u0 io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@bf13f29, mPriority=0, mIsAnimationCallback=false}
+I/ImeTracker(  510): io.github.helionacon.jeralab:5e795f04: onFailed at PHASE_WM_SHOW_IME_RUNNER
+I/ImeTracker( 2393): io.github.helionacon.jeralab:a05b45d8: onShown
+I/ImeTracker( 2393): io.github.helionacon.jeralab:1819b6ad: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+D/CoreBackPreview(  510): Window{dffc423 u0 io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@5170af0, mPriority=0, mIsAnimationCallback=false}
+I/ImeTracker( 2393): io.github.helionacon.jeralab:6d6e103b: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+I/ImeTracker( 2393): io.github.helionacon.jeralab:b8984333: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+I/ImeTracker(  510): io.github.helionacon.jeralab:6d6e103b: onCancelled at PHASE_SERVER_SHOULD_HIDE
+I/ImeTracker( 2393): io.github.helionacon.jeralab:1819b6ad: onHidden
+I/ImeTracker(  510): io.github.helionacon.jeralab:b8984333: onCancelled at PHASE_SERVER_SHOULD_HIDE
+I/ImeTracker( 2393): io.github.helionacon.jeralab:4f976eb3: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+I/ImeTracker( 2393): io.github.helionacon.jeralab:a9011cfb: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+I/ImeTracker( 2393): io.github.helionacon.jeralab:a9011cfb: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+I/ImeTracker( 2393): io.github.helionacon.jeralab:4f976eb3: onShown
+D/CoreBackPreview(  510): Window{dffc423 u0 io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@98a4ba1, mPriority=0, mIsAnimationCallback=false}
+I/ImeTracker( 2393): io.github.helionacon.jeralab:54c15fbc: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+D/CoreBackPreview(  510): Window{dffc423 u0 io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@dc12705, mPriority=0, mIsAnimationCallback=false}
+I/ImeTracker( 2393): io.github.helionacon.jeralab:442bf197: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+I/ImeTracker(  510): io.github.helionacon.jeralab:442bf197: onCancelled at PHASE_SERVER_SHOULD_HIDE
+I/ImeTracker( 2393): io.github.helionacon.jeralab:3a4df6b2: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+I/ImeTracker(  510): io.github.helionacon.jeralab:3a4df6b2: onCancelled at PHASE_SERVER_SHOULD_HIDE
+I/ImeTracker( 2393): io.github.helionacon.jeralab:54c15fbc: onHidden
+I/ImeTracker( 2393): io.github.helionacon.jeralab:4f2f4c5: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+I/ImeTracker( 2393): io.github.helionacon.jeralab:2dd175d4: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+D/CoreBackPreview(  510): Window{dffc423 u0 io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@cf11e80, mPriority=0, mIsAnimationCallback=false}
+I/ImeTracker( 2393): io.github.helionacon.jeralab:2dd175d4: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+I/ImeTracker( 2393): io.github.helionacon.jeralab:4f2f4c5: onShown
+E/FrameTracker( 2393): force finish cuj, time out: J<IME_INSETS_ANIMATION::0@0@io.github.helionacon.jeralab>
+I/ImeTracker(  510): io.github.helionacon.jeralab:8b78dd5a: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_SOFT_INPUT_BY_BACK_KEY
+D/CoreBackPreview(  510): Window{dffc423 u0 io.github.helionacon.jeralab/io.github.helionacon.jeralab.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@3728be5, mPriority=0, mIsAnimationCallback=false}
+I/ImeTracker( 2393): io.github.helionacon.jeralab:f2e15b0e: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+I/ImeTracker(  510): io.github.helionacon.jeralab:f2e15b0e: onCancelled at PHASE_SERVER_SHOULD_HIDE
+I/ImeTracker( 2393): io.github.helionacon.jeralab:8b78dd5a: onHidden
+I/ImeTracker( 2393): io.github.helionacon.jeralab:838f5fc2: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+I/ImeTracker(  510): io.github.helionacon.jeralab:838f5fc2: onCancelled at PHASE_SERVER_SHOULD_HIDE
+I/ImeTracker( 2393): io.github.helionacon.jeralab:56290e69: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+I/ImeTracker(  510): io.github.helionacon.jeralab:56290e69: onCancelled at PHASE_SERVER_SHOULD_HIDE
+E/FrameTracker( 2393): force finish cuj, time out: J<IME_INSETS_ANIMATION::1@0@io.github.helionacon.jeralab>
