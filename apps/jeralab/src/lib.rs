@@ -84,6 +84,15 @@ pub trait Platform {
     }
     /// Opens the device's file chooser. The chosen file arrives later via `take_opened_file`.
     fn pick_file(&self) {}
+
+    /// Whether the open scripts, the model and the command history come back the next time the
+    /// app opens. On the web they do not: only what the user saves (downloads) is kept.
+    fn keeps_session(&self) -> bool {
+        true
+    }
+    /// Told whenever there start or stop being changes not saved, so the web page can ask before
+    /// it is closed.
+    fn set_unsaved(&self, _unsaved: bool) {}
 }
 
 pub struct NoPlatform;
@@ -302,6 +311,10 @@ pub struct App {
     keyboard_shown: bool,
     styled_for: Option<(bool, bool)>,
     pub(crate) touch: bool,
+    /// What each script (by name) and the model were when last opened or saved.
+    clean_scripts: HashMap<String, String>,
+    clean_model: Diagram,
+    unsaved: bool,
 }
 
 impl App {
@@ -311,7 +324,11 @@ impl App {
 
     pub fn with_store(cc: &eframe::CreationContext<'_>, platform: Box<dyn Platform>, store: Store) -> Self {
         let data_dir = store.root.clone();
-        let saved: Saved = cc.storage.and_then(|s| eframe::get_value(s, SAVE_KEY)).unwrap_or_default();
+        let mut saved: Saved = cc.storage.and_then(|s| eframe::get_value(s, SAVE_KEY)).unwrap_or_default();
+        if !platform.keeps_session() {
+            // A fresh start every time: only the look is remembered.
+            saved = Saved { dark: saved.dark, theme: saved.theme, ..Default::default() };
+        }
         let diagram = saved
             .diagram
             .as_deref()
@@ -381,6 +398,9 @@ impl App {
             keyboard_shown: false,
             styled_for: None,
             touch: cfg!(target_os = "android"),
+            clean_scripts: HashMap::new(),
+            clean_model: Diagram::default(),
+            unsaved: false,
         };
         if saved.theme.is_empty() {
             theme::set_dark(saved.dark);
@@ -389,7 +409,36 @@ impl App {
         }
         app.run_startup_env();
         app.undo_base = app.diagram.clone();
+        app.clean_model = app.diagram.clone();
+        if !app.platform.keeps_session() {
+            app.say("En la web no se guarda nada solo: «Guardar» descarga el script o el modelo, y «Abrir» lo vuelve a cargar.", false);
+        }
         app
+    }
+
+    /// Whether some open script or the model has changes not saved, and tells the platform when
+    /// that changes. A script or model seen for the first time (just opened) counts as saved.
+    fn track_unsaved(&mut self) {
+        let mut unsaved = false;
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let text = if i == self.current { &self.script } else { &tab.text };
+            let name = if i == self.current { &self.script_name } else { &tab.name };
+            let clean = self.clean_scripts.entry(name.clone()).or_insert_with(|| text.clone());
+            unsaved |= clean != text;
+        }
+        if self.clean_model.name != self.diagram.name {
+            self.clean_model = self.diagram.clone();
+        }
+        unsaved |= !Self::same_model(&self.diagram, &self.clean_model);
+        if unsaved != self.unsaved {
+            self.unsaved = unsaved;
+            self.platform.set_unsaved(unsaved);
+        }
+    }
+
+    /// The current script as it is now counts as saved.
+    fn mark_script_saved(&mut self) {
+        self.clean_scripts.insert(self.script_name.clone(), self.script.clone());
     }
 
     /// Desktop preview only: if JERALAB_RUN names a script file, run it at start (answering its
@@ -824,6 +873,7 @@ impl App {
         };
         match self.store.write(Folder::Diagrams, &self.diagram.name, &text) {
             Ok(p) => {
+                self.clean_model = self.diagram.clone();
                 let shown = self.store.display(&p);
                 self.say(format!("Guardado en {shown}"), false);
             }
@@ -836,6 +886,7 @@ impl App {
         let text = self.script.clone();
         match self.store.write(Folder::Scripts, &self.script_name, &text) {
             Ok(p) => {
+                self.mark_script_saved();
                 let shown = self.store.display(&p);
                 self.say(format!("Guardado en {shown}"), false);
             }
@@ -849,7 +900,10 @@ impl App {
         let name = format!("{}.m", files::clean_name(&self.script_name));
         let bytes = self.script.clone().into_bytes();
         match self.platform.export_to_downloads(&name, &bytes) {
-            Ok(_) => self.say(format!("Descargado {name}"), false),
+            Ok(_) => {
+                self.mark_script_saved();
+                self.say(format!("Descargado {name}"), false)
+            }
             Err(e) => self.say(format!("No se pudo descargar: {e}"), true),
         }
     }
@@ -863,7 +917,10 @@ impl App {
         };
         let name = format!("{stem}.ocd.json");
         match self.platform.export_to_downloads(&name, text.as_bytes()) {
-            Ok(_) => self.say(format!("Descargado {name}"), false),
+            Ok(_) => {
+                self.clean_model = self.diagram.clone();
+                self.say(format!("Descargado {name}"), false)
+            }
             Err(e) => self.say(format!("No se pudo descargar: {e}"), true),
         }
     }
@@ -1650,6 +1707,7 @@ impl eframe::App for App {
         self.block_window(&ctx, inner, wide);
         self.dialogs(&ctx);
         self.commit_model_edit();
+        self.track_unsaved();
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
@@ -1658,6 +1716,11 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.sync_current();
+        if !self.platform.keeps_session() {
+            let look = Saved { dark: theme::dark_mode(), theme: theme::current_key().to_string(), ..Default::default() };
+            eframe::set_value(storage, SAVE_KEY, &look);
+            return;
+        }
         let saved = Saved {
             diagram: self.diagram.to_json().ok(),
             script: self.script.clone(),

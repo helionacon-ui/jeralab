@@ -235,7 +235,8 @@ def build(runner, out_path):
           P("Para mover archivos en la web: <b>Abrir</b> abre el selector del navegador y sube un <font name='Mono'>.m</font> "
             "(script) o un <font name='Mono'>.ocd.json</font> (modelo) desde el dispositivo o el PC; <b>Guardar</b> lo descarga "
             "a la carpeta de descargas del navegador. No hay carpeta propia en el dispositivo como en Android, así que lo que "
-            "no descargues no se conserva al cerrar."),
+            "no descargues no se conserva al cerrar: al volver a abrirla empieza de cero, sin el último script ni el último "
+            "modelo. Si cierras o recargas la página con cambios sin guardar, el navegador te avisa antes."),
           P("Este mismo manual se descarga desde <b>Ayuda &gt; Descargar manual (PDF)</b>."),
           P("La web puede estar protegida por una <b>contraseña que cambia cada 30 días</b>: al abrirla pide la "
             "clave y solo entra quien la tenga. Si es tu caso, pide la contraseña al propietario de la app."),
