@@ -18,6 +18,14 @@ fn main() -> eframe::Result<()> {
         Some("tab") => [1280.0, 800.0],
         _ => [1200.0, 780.0],
     };
+    // `--size 1800x1000`: any other window size, to look at big diagrams.
+    let size = args
+        .iter()
+        .position(|a| a == "--size")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.split_once('x'))
+        .and_then(|(w, h)| Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?]))
+        .unwrap_or(size);
     let data = std::env::var_os("JERALAB_DATA")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share/jeralab")))

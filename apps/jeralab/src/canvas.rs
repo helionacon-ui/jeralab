@@ -6,7 +6,7 @@
 //! * tap a block to select it and edit its parameters.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
-use jeralab_engine::diagram::{Block, Diagram, Kind, Port};
+use jeralab_engine::diagram::{Block, Diagram, Kind, Link, Port};
 use jeralab_engine::mlang::Interp;
 use jeralab_engine::sim::SimResult;
 
@@ -72,7 +72,64 @@ pub struct CanvasOut {
 
 const W: f32 = 120.0;
 
+/// Where a wire comes into an input: from the left (the usual), or, on a round sum, from below
+/// or from above.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    Left,
+    Bottom,
+    Top,
+}
+
+impl Side {
+    /// The way a wire travels as it arrives.
+    fn dir(self) -> Vec2 {
+        match self {
+            Side::Left => vec2(1.0, 0.0),
+            Side::Bottom => vec2(0.0, -1.0),
+            Side::Top => vec2(0.0, 1.0),
+        }
+    }
+}
+
+/// Diameter of a round sum.
+const SUM_D: f32 = 44.0;
+
+/// A sum with up to three inputs is drawn round, as in control diagrams: the first input comes in
+/// from the left, the second from below and the third from above. A '|' in its signs leaves a
+/// place empty, so "+|+" takes the second input from above. None for a sum drawn as a box.
+pub fn round_sum_sides(b: &Block) -> Option<Vec<Side>> {
+    if b.kind != Kind::Sum {
+        return None;
+    }
+    const SLOTS: [Side; 3] = [Side::Left, Side::Bottom, Side::Top];
+    let mut out = Vec::new();
+    let mut k = 0;
+    for c in b.param("signs").chars() {
+        match c {
+            '+' | '-' => {
+                out.push(*SLOTS.get(k)?);
+                k += 1;
+            }
+            '|' => k += 1,
+            _ => {}
+        }
+    }
+    if out.is_empty() {
+        out.push(Side::Left);
+    }
+    Some(out)
+}
+
+/// The side an input is reached from.
+pub fn input_side(b: &Block, k: usize) -> Side {
+    round_sum_sides(b).and_then(|s| s.get(k).copied()).unwrap_or(Side::Left)
+}
+
 pub fn block_rect(b: &Block) -> Rect {
+    if round_sum_sides(b).is_some() {
+        return Rect::from_center_size(pos2(b.pos[0], b.pos[1]), vec2(SUM_D, SUM_D));
+    }
     let h = (b.inputs() as f32 * 26.0 + 14.0).max(64.0);
     let w = if matches!(b.kind, Kind::TransferFn | Kind::Function | Kind::DiscreteTf | Kind::LtiSystem) { W + 30.0 } else { W };
     Rect::from_center_size(pos2(b.pos[0], b.pos[1]), vec2(w, h))
@@ -80,6 +137,13 @@ pub fn block_rect(b: &Block) -> Rect {
 
 pub fn input_pos(b: &Block, k: usize) -> Pos2 {
     let r = block_rect(b);
+    if let Some(sides) = round_sum_sides(b) {
+        return match sides.get(k).copied().unwrap_or(Side::Left) {
+            Side::Left => pos2(r.left(), r.center().y),
+            Side::Bottom => pos2(r.center().x, r.bottom()),
+            Side::Top => pos2(r.center().x, r.top()),
+        };
+    }
     let n = b.inputs().max(1);
     pos2(r.left(), r.top() + r.height() * (k as f32 + 1.0) / (n as f32 + 1.0))
 }
@@ -87,6 +151,136 @@ pub fn input_pos(b: &Block, k: usize) -> Pos2 {
 pub fn output_pos(b: &Block) -> Pos2 {
     let r = block_rect(b);
     pos2(r.right(), r.center().y)
+}
+
+/// Clearance of a wire that goes round blocks, and the extra step for each one nested inside it.
+const DETOUR: f32 = 30.0;
+const NEST: f32 = 22.0;
+
+/// A wire that cannot go straight (it runs backwards, or reaches a round sum from the wrong
+/// side) goes round, below or above: its horizontal span, the height of its row and the side.
+fn detour_span(d: &Diagram, l: &Link) -> Option<(f32, f32, f32, bool)> {
+    let (a, b) = (d.block(l.from.block)?, d.block(l.to.block)?);
+    let (from, to) = (output_pos(a), input_pos(b, l.to.port));
+    let backward = to.x < from.x + 30.0;
+    match input_side(b, l.to.port) {
+        // Feedback goes round below, unless it is going up to a block higher than its source.
+        Side::Left => backward.then_some((to.x - 22.0, from.x + 22.0, from.y, to.y > from.y - 10.0)),
+        side => {
+            let below = side == Side::Bottom;
+            let right_way = if below { from.y > to.y + 10.0 } else { from.y < to.y - 10.0 };
+            // Into a round sum from below or above, a short step to the right is enough.
+            let backward = to.x < from.x + 10.0;
+            if right_way && (!backward || gap_between(block_rect(a), block_rect(b), below).is_some()) {
+                return None;
+            }
+            let x0 = from.x + 22.0;
+            Some((to.x.min(x0), to.x.max(x0), from.y, below))
+        }
+    }
+}
+
+/// The height halfway between a source block and the round sum it feeds from below (or above),
+/// when there is room there for a wire to cross.
+fn gap_between(src: Rect, sum: Rect, below: bool) -> Option<f32> {
+    let (hi, lo) = if below { (sum.bottom(), src.top()) } else { (src.bottom(), sum.top()) };
+    (lo - hi > 16.0).then_some((hi + lo) / 2.0)
+}
+
+/// How far below (or above) a detour runs: clear of the blocks of its row over its span, and
+/// outside every other detour of the row that it encloses.
+fn detour_level(d: &Diagram, l: &Link, span: (f32, f32, f32, bool)) -> f32 {
+    let (lo, hi, row, below) = span;
+    let (Some(a), Some(b)) = (d.block(l.from.block), d.block(l.to.block)) else { return row };
+    let (ra, rb) = (block_rect(a), block_rect(b));
+    let (top, bottom) = (ra.top().min(rb.top()) - 10.0, ra.bottom().max(rb.bottom()) + 10.0);
+    let mut edge = if below { ra.bottom().max(rb.bottom()) } else { ra.top().min(rb.top()) };
+    for o in &d.blocks {
+        let r = block_rect(o);
+        if r.right() > lo && r.left() < hi && r.top() < bottom && r.bottom() > top {
+            edge = if below { edge.max(r.bottom()) } else { edge.min(r.top()) };
+        }
+    }
+    let nested = d
+        .links
+        .iter()
+        .filter(|o| *o != l)
+        .filter_map(|o| detour_span(d, o))
+        .filter(|&(lo2, hi2, row2, below2)| {
+            below2 == below && (row2 - row).abs() < 80.0 && lo2 >= lo - 1.0 && hi2 <= hi + 1.0 && (hi2 - lo2) < (hi - lo) - 1.0
+        })
+        .count() as f32;
+    if below { edge + DETOUR + NEST * nested } else { edge - DETOUR - NEST * nested }
+}
+
+/// The corners `wire` draws between an output and a left input, in diagram coordinates.
+fn plain_path(a: Pos2, b: Pos2) -> Vec<Pos2> {
+    let mid = if (a.y - b.y).abs() > 40.0 { (b.x - 22.0).max(a.x + 12.0) } else { a.x + ((b.x - a.x) * 0.5).max(12.0) };
+    if (a.y - b.y).abs() < 0.5 { vec![a, b] } else { vec![a, pos2(mid, a.y), pos2(mid, b.y), b] }
+}
+
+/// For a forward wire whose plain path would run through other blocks, the height of a lane
+/// round them: over them if it goes to the upper half of its block, under them if to the lower
+/// half (so it never crosses the wires coming into the other inputs), and outside the detours
+/// that already run there. None if the plain path is clear.
+fn over_lane(d: &Diagram, l: &Link, from: Pos2, to: Pos2) -> Option<f32> {
+    let path = plain_path(from, to);
+    let hits = |r: Rect| path.windows(2).any(|w| Rect::from_two_pos(w[0], w[1]).expand(1.0).intersects(r));
+    let blocked: Vec<Rect> =
+        d.blocks.iter().filter(|o| o.id != l.from.block && o.id != l.to.block).map(block_rect).filter(|r| hits(r.expand(3.0))).collect();
+    if blocked.is_empty() {
+        return None;
+    }
+    let below = d.block(l.to.block).is_some_and(|b| to.y > block_rect(b).center().y + 1.0);
+    let mut lane = if below {
+        blocked.iter().map(|r| r.bottom()).fold(f32::MIN, f32::max) + 26.0
+    } else {
+        blocked.iter().map(|r| r.top()).fold(f32::MAX, f32::min) - 26.0
+    };
+    // Step outside every detour on that side that runs along the same stretch.
+    let mut levels: Vec<f32> = d
+        .links
+        .iter()
+        .filter(|o| *o != l)
+        .filter_map(|o| detour_span(d, o).map(|sp| (o, sp)))
+        .filter(|(_, (lo, hi, _, b))| *b == below && *hi > from.x && *lo < to.x)
+        .map(|(o, sp)| detour_level(d, o, sp))
+        .collect();
+    levels.sort_by(|a, b| if below { a.total_cmp(b) } else { b.total_cmp(a) });
+    for level in levels {
+        if (below && lane < level + 14.0) || (!below && lane > level - 14.0) {
+            lane = if below { lane.max(level + NEST) } else { lane.min(level - NEST) };
+        }
+    }
+    Some(lane)
+}
+
+/// The corners of a wire, in diagram coordinates; None for one that simply runs forwards into a
+/// left input (drawn by `wire`).
+pub fn route(d: &Diagram, l: &Link) -> Option<Vec<Pos2>> {
+    let (a, b) = (d.block(l.from.block)?, d.block(l.to.block)?);
+    let (from, to) = (output_pos(a), input_pos(b, l.to.port));
+    let side = input_side(b, l.to.port);
+    let Some(span) = detour_span(d, l) else {
+        if side == Side::Left {
+            // Forwards: straight unless it would run through other blocks; then over them.
+            let lane = over_lane(d, l, from, to)?;
+            // It leaves at the same place as the detours of its source, so wires of one signal share it.
+            return Some(vec![from, pos2(from.x + 22.0, from.y), pos2(from.x + 22.0, lane), pos2(to.x - 22.0, lane), pos2(to.x - 22.0, to.y), to]);
+        }
+        if to.x < from.x + 10.0
+            && let Some(y) = gap_between(block_rect(a), block_rect(b), side == Side::Bottom)
+        {
+            // From a block below (or above) and to the right: out, into the gap, across, in.
+            return Some(vec![from, pos2(from.x + 22.0, from.y), pos2(from.x + 22.0, y), pos2(to.x, y), to]);
+        }
+        return Some(vec![from, pos2(to.x, from.y), to]);
+    };
+    let y = detour_level(d, l, span);
+    Some(match side {
+        Side::Left => vec![from, pos2(from.x + 22.0, from.y), pos2(from.x + 22.0, y), pos2(to.x - 22.0, y), pos2(to.x - 22.0, to.y), to],
+        _ => vec![from, pos2(from.x + 22.0, from.y), pos2(from.x + 22.0, y), pos2(to.x, y), to],
+    })
 }
 
 /// A polynomial given as a row of coefficients, written in s ("2s² + 3s + 1").
@@ -191,7 +385,9 @@ impl Canvas {
     }
 
     pub fn fit(&mut self, d: &Diagram, size: Vec2) {
-        let Some(bb) = d.blocks.iter().map(block_rect).reduce(|a, b| a.union(b)) else {
+        // The blocks, and the wires that go round below or above them.
+        let wires = d.links.iter().filter_map(|l| route(d, l)).flatten().map(|p| Rect::from_center_size(p, Vec2::ZERO));
+        let Some(bb) = d.blocks.iter().map(block_rect).chain(wires).reduce(|a, b| a.union(b)) else {
             self.zoom = 1.0;
             self.offset = vec2(40.0, 40.0);
             return;
@@ -390,13 +586,11 @@ impl Canvas {
             let (Some(a), Some(b)) = (d.block(l.from.block), d.block(l.to.block)) else { continue };
             let color = if selected == Some(a.id) || selected == Some(b.id) { pal.accent } else { pal.link };
             let (from, to) = (output_pos(a), input_pos(b, l.to.port));
-            if to.x < from.x + 30.0 {
-                // A link that runs backwards (feedback) goes around, below both blocks.
-                let low = block_rect(a).bottom().max(block_rect(b).bottom()) + 34.0;
-                let pts = [from, from + vec2(22.0, 0.0), pos2(from.x + 22.0, low), pos2(to.x - 22.0, low), pos2(to.x - 22.0, to.y), to];
+            if let Some(pts) = route(d, l) {
+                // Feedback goes round below the blocks; a round sum is reached from its side.
                 let pts: Vec<Pos2> = pts.iter().map(|p| s(*p)).collect();
                 painter.add(Shape::line(pts.clone(), Stroke::new(1.5, color)));
-                arrow(&painter, pts[pts.len() - 1], color, z);
+                arrow_to(&painter, pts[pts.len() - 1], input_side(b, l.to.port).dir(), color, z);
             } else {
                 wire(&painter, s(from), s(to), color, z);
             }
@@ -430,10 +624,27 @@ impl Canvas {
             };
             let width = if is_sel || is_err { 2.4 } else { 1.4 };
             let radius = 1.5 * z;
+            let round = round_sum_sides(b);
             if is_sel {
-                painter.rect_filled(r.expand(4.0), radius, pal.accent.gamma_multiply(0.12));
+                if round.is_some() {
+                    painter.circle_filled(r.center(), r.width() * 0.5 + 4.0, pal.accent.gamma_multiply(0.12));
+                } else {
+                    painter.rect_filled(r.expand(4.0), radius, pal.accent.gamma_multiply(0.12));
+                }
             }
-            if b.kind == Kind::Gain {
+            if let Some(sides) = &round {
+                // A round sum, with each sign just inside the place its wire comes in.
+                painter.circle(r.center(), r.width() * 0.5, pal.block, Stroke::new(width, border));
+                for (k, side) in sides.iter().enumerate() {
+                    let sign = b.signs().get(k).copied().unwrap_or(1.0);
+                    let p = s(input_pos(b, k)) + side.dir() * (12.0 * z);
+                    let (h, st) = (4.5 * z, Stroke::new(1.8 * z.max(0.7), pal.text));
+                    painter.line_segment([p - vec2(h, 0.0), p + vec2(h, 0.0)], st);
+                    if sign >= 0.0 {
+                        painter.line_segment([p - vec2(0.0, h), p + vec2(0.0, h)], st);
+                    }
+                }
+            } else if b.kind == Kind::Gain {
                 // A gain is drawn as the usual triangle.
                 let tri =
                     vec![r.left_top() + vec2(4.0 * z, 2.0 * z), pos2(r.right() - 4.0 * z, r.center().y), r.left_bottom() + vec2(4.0 * z, -2.0 * z)];
@@ -441,14 +652,18 @@ impl Canvas {
             } else {
                 painter.rect(r, radius, pal.block, Stroke::new(width, border), StrokeKind::Inside);
             }
-            self.symbol(&painter, b, r, &title_font, pal);
-            painter.text(
-                pos2(r.center().x, r.bottom() + 4.0 * z),
-                Align2::CENTER_TOP,
-                &b.name,
-                name_font.clone(),
-                if is_err { pal.error } else { pal.text },
-            );
+            if round.is_none() {
+                self.symbol(&painter, b, r, &title_font, pal);
+            }
+            if round.is_none() {
+                painter.text(
+                    pos2(r.center().x, r.bottom() + 4.0 * z),
+                    Align2::CENTER_TOP,
+                    &b.name,
+                    name_font.clone(),
+                    if is_err { pal.error } else { pal.text },
+                );
+            }
             if b.kind == Kind::Scope
                 && let Some(trace) = sim.and_then(|res| res.scopes.iter().find(|t| t.block == b.id).map(|t| (res, t)))
             {
@@ -462,10 +677,10 @@ impl Canvas {
                 let linked = d.source_of(Port { block: b.id, port: k }).is_some();
                 if !linked {
                     let h = 6.0 * z.max(0.7);
-                    let col = pal.error;
-                    painter.add(Shape::line(vec![p + vec2(-h * 1.6, -h), p + vec2(-2.0, 0.0), p + vec2(-h * 1.6, h)], Stroke::new(1.6, col)));
+                    let (dv, n) = (input_side(b, k).dir(), vec2(-input_side(b, k).dir().y, input_side(b, k).dir().x));
+                    painter.add(Shape::line(vec![p - dv * (h * 1.6) + n * h, p - dv * 2.0, p - dv * (h * 1.6) - n * h], Stroke::new(1.6, pal.error)));
                 }
-                if b.kind == Kind::Sum {
+                if b.kind == Kind::Sum && round.is_none() {
                     let sign = b.signs().get(k).copied().unwrap_or(1.0);
                     painter.text(
                         p + vec2(8.0 * z, 0.0),
@@ -848,7 +1063,9 @@ pub fn kind_symbol(painter: &egui::Painter, kind: Kind, r: Rect) {
 }
 
 fn wire(painter: &egui::Painter, a: Pos2, b: Pos2, color: Color32, zoom: f32) {
-    let mid = a.x + ((b.x - a.x) * 0.5).max(12.0 * zoom);
+    // Between blocks of the same row the bend is halfway; down (or up) to another row it is
+    // just before the block, so the wires leaving one source run together like a bus.
+    let mid = if (a.y - b.y).abs() > 40.0 * zoom { (b.x - 22.0 * zoom).max(a.x + 12.0 * zoom) } else { a.x + ((b.x - a.x) * 0.5).max(12.0 * zoom) };
     let pts = if (a.y - b.y).abs() < 0.5 { vec![a, b] } else { vec![a, pos2(mid, a.y), pos2(mid, b.y), b] };
     painter.add(Shape::line(pts, Stroke::new(1.5, color)));
     arrow(painter, b, color, zoom);
@@ -892,13 +1109,53 @@ fn scope_trace(painter: &egui::Painter, r: Rect, res: &SimResult, trace: &jerala
 
 /// An arrowhead pointing right, its tip at the input port.
 fn arrow(painter: &egui::Painter, tip: Pos2, color: Color32, zoom: f32) {
+    arrow_to(painter, tip, vec2(1.0, 0.0), color, zoom);
+}
+
+/// An arrowhead travelling along `dir`, its tip at the input port.
+fn arrow_to(painter: &egui::Painter, tip: Pos2, dir: Vec2, color: Color32, zoom: f32) {
     let s = 4.5 * zoom.max(0.7);
-    painter.add(Shape::convex_polygon(vec![tip + vec2(-s * 1.6, -s), tip, tip + vec2(-s * 1.6, s)], color, Stroke::NONE));
+    let n = vec2(-dir.y, dir.x);
+    painter.add(Shape::convex_polygon(vec![tip - dir * (s * 1.6) + n * s, tip, tip - dir * (s * 1.6) - n * s], color, Stroke::NONE));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn round_sums_take_inputs_from_the_left_below_and_above() {
+        let mut d = Diagram::default();
+        let id = d.add(Kind::Sum, [100.0, 100.0]);
+        let sides = |d: &Diagram| round_sum_sides(d.block(id).unwrap());
+        assert_eq!(sides(&d), Some(vec![Side::Left, Side::Bottom]));
+        d.block_mut(id).unwrap().params = vec!["+|-".into()];
+        assert_eq!(sides(&d), Some(vec![Side::Left, Side::Top]));
+        d.block_mut(id).unwrap().params = vec!["++-".into()];
+        let b = d.block(id).unwrap();
+        assert_eq!(input_pos(b, 1), pos2(100.0, 100.0 + SUM_D / 2.0));
+        assert_eq!(input_pos(b, 2), pos2(100.0, 100.0 - SUM_D / 2.0));
+        // Four inputs no longer fit round: a box with them all on the left.
+        d.block_mut(id).unwrap().params = vec!["++--".into()];
+        assert_eq!(sides(&d), None);
+        assert_eq!(input_side(d.block(id).unwrap(), 3), Side::Left);
+    }
+
+    #[test]
+    fn no_wire_of_an_example_runs_through_a_block() {
+        for d in jeralab_engine::diagram::examples() {
+            for l in &d.links {
+                let (a, b) = (d.block(l.from.block).unwrap(), d.block(l.to.block).unwrap());
+                let pts = route(&d, l).unwrap_or_else(|| plain_path(output_pos(a), input_pos(b, l.to.port)));
+                for w in pts.windows(2) {
+                    let seg = Rect::from_two_pos(w[0], w[1]);
+                    for o in d.blocks.iter().filter(|o| o.id != a.id && o.id != b.id) {
+                        assert!(!seg.intersects(block_rect(o).shrink(2.0)), "{}: the wire {} → {} runs through {}", d.name, a.name, b.name, o.name);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn polynomials_read_in_powers_of_s() {

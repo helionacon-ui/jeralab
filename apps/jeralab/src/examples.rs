@@ -486,8 +486,8 @@ pub(crate) const SUBJECTS: &[Subject] = &[
                     ("pole(feedback(C*G, 1))", "no cambia los polos: la estabilidad la sigue poniendo el lazo"),
                     ("open_system('feedforward')", "el mismo lazo en bloques (d a los 5 s; pon la ganancia en 0 para quitarlo)"),
                     (
-                        "out = sim('feedforward'); figure; plot(out.tout, out.simout); grid on; legend('y', 'r', 'd')",
-                        "con feedforward, y no se mueve al entrar d",
+                        "out = sim('feedforward'); figure; plot(out.tout, out.simout); grid on; legend('y')",
+                        "con feedforward, y no se mueve cuando entra d a los 5 s",
                     ),
                 ],
             },
