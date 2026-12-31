@@ -1057,6 +1057,26 @@ pub fn kind_symbol(painter: &egui::Painter, kind: Kind, r: Rect) {
     let id = d.add(kind, [0.0, 0.0]);
     let Some(b) = d.block(id) else { return };
     let canvas = Canvas { zoom: (r.height() / 50.0).clamp(0.4, 1.0), ..Default::default() };
+    if kind == Kind::Sum {
+        // The library shows the sum round, as it is drawn in a model: + on the left, − below.
+        let (c, rad) = (r.center(), r.height().min(r.width()) * 0.42);
+        painter.circle(c, rad, pal.block, Stroke::new(1.0, pal.block_border));
+        let (h, st) = (rad * 0.22, Stroke::new(1.3, pal.text));
+        let plus = c - vec2(rad * 0.5, 0.0);
+        painter.line_segment([plus - vec2(h, 0.0), plus + vec2(h, 0.0)], st);
+        painter.line_segment([plus - vec2(0.0, h), plus + vec2(0.0, h)], st);
+        let minus = c + vec2(0.0, rad * 0.5);
+        painter.line_segment([minus - vec2(h, 0.0), minus + vec2(h, 0.0)], st);
+        return;
+    }
+    if kind == Kind::Gain {
+        // And the gain as its triangle.
+        let tri = vec![r.left_top() + vec2(3.0, 2.0), pos2(r.right() - 3.0, r.center().y), r.left_bottom() + vec2(3.0, -2.0)];
+        painter.add(Shape::convex_polygon(tri, pal.block, Stroke::new(1.0, pal.block_border)));
+        let f = FontId::proportional(11.0 * canvas.zoom.max(0.8));
+        painter.text(r.center() - vec2(r.width() * 0.12, 0.0), Align2::CENTER_CENTER, "K", f, pal.text);
+        return;
+    }
     painter.rect_filled(r, 0.0, pal.block);
     painter.rect_stroke(r, 0.0, Stroke::new(1.0, pal.block_border), StrokeKind::Inside);
     canvas.symbol(&painter.with_clip_rect(r.intersect(painter.clip_rect())), b, r, &FontId::proportional(13.0 * canvas.zoom), &pal);
