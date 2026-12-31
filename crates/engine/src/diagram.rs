@@ -926,6 +926,71 @@ pub fn examples() -> Vec<Diagram> {
         &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 4, 0), (4, 5, 0), (5, 3, 1), (5, 6, 0), (6, 1, 1), (6, 7, 0), (0, 7, 1)],
     ));
 
+    // Feedforward: the disturbance d is measured and taken off the command before it reaches
+    // the plant. Kff = −1 cancels it; set the gain to 0 to see the loop alone.
+    out.push(table(
+        "feedforward",
+        "12",
+        "0.005",
+        &[
+            (Kind::Step, [60.0, 140.0], &["0", "0", "1"]),
+            (Kind::Sum, [220.0, 140.0], &["+-"]),
+            (Kind::Pid, [380.0, 140.0], &["3", "2", "0", "100"]),
+            (Kind::Sum, [560.0, 140.0], &["+++"]),
+            (Kind::TransferFn, [740.0, 140.0], &["[1]", "[1 3 2]"]),
+            (Kind::Scope, [940.0, 120.0], &["3"]),
+            (Kind::Step, [220.0, 320.0], &["5", "0", "1"]),
+            (Kind::Gain, [400.0, 260.0], &["-1"]),
+        ],
+        &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (6, 3, 1), (6, 7, 0), (7, 3, 2), (3, 4, 0), (4, 1, 1), (4, 5, 0), (0, 5, 1), (6, 5, 2)],
+    ));
+
+    // The same disturbance (at t = 3 s, before the fast part) on two loops with the same outer
+    // P = 6: in cascade the inner PI cancels it; the single loop keeps an offset of 1/6.
+    out.push(table(
+        "cascada_frente_a_un_lazo",
+        "8",
+        "0.002",
+        &[
+            (Kind::Step, [40.0, 200.0], &["0", "0", "1"]),
+            (Kind::Step, [480.0, 360.0], &["3", "0", "1"]),
+            (Kind::Sum, [170.0, 100.0], &["+-"]),
+            (Kind::Gain, [290.0, 100.0], &["6"]),
+            (Kind::Sum, [410.0, 100.0], &["+-"]),
+            (Kind::Pid, [540.0, 100.0], &["8", "40", "0", "100"]),
+            (Kind::Sum, [680.0, 100.0], &["++"]),
+            (Kind::TransferFn, [810.0, 100.0], &["[1]", "[0.2 1]"]),
+            (Kind::Integrator, [950.0, 100.0], &["0"]),
+            (Kind::Sum, [170.0, 300.0], &["+-"]),
+            (Kind::Gain, [290.0, 300.0], &["6"]),
+            (Kind::Sum, [680.0, 300.0], &["++"]),
+            (Kind::TransferFn, [810.0, 300.0], &["[1]", "[0.2 1]"]),
+            (Kind::Integrator, [950.0, 300.0], &["0"]),
+            (Kind::Scope, [1100.0, 200.0], &["2"]),
+        ],
+        &[
+            (0, 2, 0),
+            (2, 3, 0),
+            (3, 4, 0),
+            (4, 5, 0),
+            (5, 6, 0),
+            (1, 6, 1),
+            (6, 7, 0),
+            (7, 4, 1),
+            (7, 8, 0),
+            (8, 2, 1),
+            (8, 14, 0),
+            (0, 9, 0),
+            (9, 10, 0),
+            (10, 11, 0),
+            (1, 11, 1),
+            (11, 12, 0),
+            (12, 13, 0),
+            (13, 9, 1),
+            (13, 14, 1),
+        ],
+    ));
+
     // Transposed direct form II of H(z) = 0.5/(z² − z + 0.5) (b = [0 0 0.5], a = [1 −1 0.5]),
     // next to the same H(z) as one block: both step responses land on the scope.
     //   y = b0·x + s1,   s1 ← b1·x − a1·y + s2,   s2 ← b2·x − a2·y

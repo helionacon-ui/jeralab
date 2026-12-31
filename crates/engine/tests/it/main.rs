@@ -607,6 +607,9 @@ fn every_example_model_simulates_and_behaves() {
     assert!(peak("van_der_pol") > 1.8 && peak("van_der_pol") < 2.3, "{}", peak("van_der_pol"));
     assert!((end("retardo_unitario") - 11.0).abs() < 1.01, "{}", end("retardo_unitario"));
     assert!((end("control_en_cascada") - 1.0).abs() < 0.05, "{}", end("control_en_cascada"));
+    // Kff = −1 cancels the disturbance at t = 5 s: y stays on the reference.
+    assert!((end("feedforward") - 1.0).abs() < 0.01, "{}", end("feedforward"));
+    assert!((end("cascada_frente_a_un_lazo") - 1.0).abs() < 0.02, "{}", end("cascada_frente_a_un_lazo"));
     assert!((end("sistema_de_una_variable") - 2.0).abs() < 0.05);
 }
 
@@ -1497,4 +1500,23 @@ fn bodeasin_draws_the_straight_lines_of_a_hand_made_bode() {
     assert_eq!(f.axes.len(), 2);
     assert!(f.axes.iter().all(|(_, a)| a.series.len() == 2 && a.series[1].dashed));
     assert!(Interp::new().run("bodeasin(tf(1, [1 -0.5], 0.1))").unwrap_err().to_string().contains("continuous"));
+}
+
+#[test]
+fn feedforward_and_cascade_examples() {
+    // Feedforward of a disturbance d that enters with the command: y/d = (1 + Kff)·G/(1 + C·G).
+    let it = run("G = tf(1, [1 3 2]); C = pid(3, 2); Sd = feedback(G, C); Kff = -0.8; Sff = (1 + Kff)*Sd; \
+                  t = 0:0.01:10; y0 = step(Sd, t); y1 = step(Sff, t); p = [max(y0) max(y1)]; T = feedback(C*G, 1); fin = dcgain(T);");
+    let p = num(&it, "p");
+    assert!(p[0] > 0.15 && p[0] < 0.25 && (p[1] - 0.2 * p[0]).abs() < 1e-6, "{p:?}");
+    assert!((num(&it, "fin")[0] - 1.0).abs() < 1e-9);
+    // Cascade: d enters before the fast part G2. Inner PI C2, outer P C1 = 6.
+    let it = run("G2 = tf(1, [0.2 1]); G1 = tf(1, [1 0]); C2 = pid(8, 40); C1 = 6; T2 = feedback(C2*G2, 1); \
+                  Tc = feedback(C1*T2*G1, 1); Ts = feedback(C1*G2*G1, 1); \
+                  Ds = feedback(G2*G1, C1); Dc = feedback(G1*feedback(G2, C2), C1*C2); \
+                  t = 0:0.01:8; ys = step(Ds, t); yc = step(Dc, t); e = [ys(end) yc(end)]; r = [dcgain(Tc) dcgain(Ts)];");
+    let e = num(&it, "e");
+    assert!((e[0] - 1.0 / 6.0).abs() < 0.01 && e[1].abs() < 0.01, "{e:?}");
+    let r = num(&it, "r");
+    assert!((r[0] - 1.0).abs() < 1e-6 && (r[1] - 1.0).abs() < 1e-6, "{r:?}");
 }

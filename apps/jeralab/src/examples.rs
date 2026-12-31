@@ -435,7 +435,7 @@ pub(crate) const SUBJECTS: &[Subject] = &[
     },
     Subject {
         name: "Ingeniería de control",
-        about: "Márgenes, Nyquist, diseño de PID y realimentación del estado.",
+        about: "Márgenes, Nyquist, diseño de PID, realimentación del estado, feedforward y cascada.",
         examples: &[
             Example {
                 title: "Estabilidad en frecuencia",
@@ -469,6 +469,48 @@ pub(crate) const SUBJECTS: &[Subject] = &[
                     ("Klqr = lqr(A, B, eye(2), 1)", "control óptimo"),
                     ("Lobs = place(A', C', [-8 -9])'", "observador con polos más rápidos"),
                     ("figure; initial(ss(A - B*K, B, C, 0), [1; 0])", "respuesta desde x(0) = [1; 0]"),
+                ],
+            },
+            Example {
+                title: "Feedforward (prealimentación)",
+                lines: &[
+                    ("G = tf(1, [1 3 2]); C = pid(3, 2);", "planta y PI del lazo; la perturbación d entra junto al mando u"),
+                    ("Sd = feedback(G, C)", "solo realimentación: de d a y es G/(1 + C·G)"),
+                    ("Kff = -1;", "feedforward: se mide d y se resta del mando antes de que llegue"),
+                    ("Sff = (1 + Kff)*Sd", "y/d = (1 + Kff)·G/(1 + C·G): con Kff = −1 se anula"),
+                    ("S80 = (1 - 0.8)*Sd;", "si la medida de d se queda en el 80 %, queda un 20 % del efecto"),
+                    (
+                        "figure; step(Sd, S80, 10); legend('solo realimentación', 'feedforward al 80 %'); grid on; title('Escalón de perturbación')",
+                        "el feedforward actúa antes de que se note el error",
+                    ),
+                    ("pole(feedback(C*G, 1))", "no cambia los polos: la estabilidad la sigue poniendo el lazo"),
+                    ("open_system('feedforward')", "el mismo lazo en bloques (d a los 5 s; pon la ganancia en 0 para quitarlo)"),
+                    (
+                        "out = sim('feedforward'); figure; plot(out.tout, out.simout); grid on; legend('y', 'r', 'd')",
+                        "con feedforward, y no se mueve al entrar d",
+                    ),
+                ],
+            },
+            Example {
+                title: "Control en cascada",
+                lines: &[
+                    ("G2 = tf(1, [0.2 1]); G1 = tf(1, [1 0]);", "parte rápida (velocidad) y parte lenta (posición)"),
+                    ("C2 = pid(8, 40); C1 = 6;", "PI en el lazo interno, P en el externo"),
+                    ("T2 = feedback(C2*G2, 1);", "lazo interno cerrado: rápido y con ganancia 1"),
+                    ("Tc = feedback(C1*T2*G1, 1);", "cascada: de la referencia a la salida"),
+                    ("Ts = feedback(C1*G2*G1, 1);", "un solo lazo con la misma P, para comparar"),
+                    ("Ds = feedback(G2*G1, C1);", "un lazo: de la perturbación d (antes de G2) a y"),
+                    ("Dc = feedback(G1*feedback(G2, C2), C1*C2);", "cascada: de d a y (el lazo interno la corrige antes)"),
+                    (
+                        "figure; step(Ds, Dc, 8); legend('un lazo', 'cascada'); grid on; title('Escalón de perturbación')",
+                        "con un lazo queda 1/6 de error; en cascada vuelve a 0",
+                    ),
+                    ("figure; step(Ts, Tc, 8); legend('un lazo', 'cascada'); grid on; title('Escalón de referencia')", "la referencia, en los dos"),
+                    ("open_system('cascada_frente_a_un_lazo')", "los dos lazos en bloques, con la misma perturbación a los 3 s"),
+                    (
+                        "out = sim('cascada_frente_a_un_lazo'); figure; plot(out.tout, out.simout); grid on; legend('cascada', 'un lazo')",
+                        "comparación en la misma gráfica",
+                    ),
                 ],
             },
         ],
